@@ -1,0 +1,1 @@
+{"dependencies":{"pg":"^8.13.0"},"description":"Linn Hotels — hotel reservation software (demo payment only)","engines":{"node":">=18"},"name":"linn-hotels","private":true,"version":"1.0.0"}

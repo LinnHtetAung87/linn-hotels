@@ -1,0 +1,189 @@
+'use strict';
+const crypto=require('crypto');
+let Pool=null; try{({Pool}=require('pg'));}catch(e){}
+let pool=null;
+function getPool(){ if(!process.env.DATABASE_URL||!Pool) return null; if(!pool) pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false},max:3}); return pool; }
+const IMG={
+ london:'https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=1200&q=80',
+ singapore:'https://images.unsplash.com/photo-1525625293386-3f8f99389edd?auto=format&fit=crop&w=1200&q=80',
+ yangon:'https://images.unsplash.com/photo-1558431382-27e303142255?auto=format&fit=crop&w=1200&q=80',
+ bangkok:'https://images.unsplash.com/photo-1508009603885-50cf7c579365?auto=format&fit=crop&w=1200&q=80',
+ tokyo:'https://images.unsplash.com/photo-1540959733332-eab4deabeeaf?auto=format&fit=crop&w=1200&q=80',
+ paris:'https://images.unsplash.com/photo-1502602898657-3e91760cbb34?auto=format&fit=crop&w=1200&q=80',
+ dubai:'https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=1200&q=80',
+ sydney:'https://images.unsplash.com/photo-1506973035872-a4ec16b8e8d9?auto=format&fit=crop&w=1200&q=80',
+ newyork:'https://images.unsplash.com/photo-1496442226666-8d4d0e62e6e9?auto=format&fit=crop&w=1200&q=80',
+ kl:'https://images.unsplash.com/photo-1596422846543-75c6fc197f07?auto=format&fit=crop&w=1200&q=80',
+ bali:'https://images.unsplash.com/photo-1537996194471-e657df975ab4?auto=format&fit=crop&w=1200&q=80',
+ mandalay:'https://images.unsplash.com/photo-1625505826533-5c80aca7d157?auto=format&fit=crop&w=1200&q=80',
+ room1:'https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=900&q=80',
+ room2:'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=900&q=80',
+ room3:'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=900&q=80',
+ hero:'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=1600&q=80'};
+const HOTELS=[
+ ['The Linn Grand London','London','United Kingdom',5,51.5074,-0.1278,189,'pool,spa,wifi,gym,restaurant,bar,parking',IMG.london,'Luxury hotel by the Thames with spa, pool and skyline restaurant.'],
+ ['Marina Bay Linn Suites','Singapore','Singapore',5,1.2834,103.8607,240,'pool,spa,wifi,gym,restaurant,bar',IMG.singapore,'Infinity pool suites overlooking Marina Bay.'],
+ ['Shwedagon View Hotel','Yangon','Myanmar',4,16.7983,96.1496,85,'pool,wifi,gym,restaurant,parking',IMG.yangon,'Warm Burmese hospitality with pagoda views and garden pool.'],
+ ['Chao Phraya Riverside','Bangkok','Thailand',5,13.7235,100.5149,130,'pool,spa,wifi,gym,restaurant,bar',IMG.bangkok,'Riverside resort in the heart of Bangkok.'],
+ ['Shibuya Sky Hotel','Tokyo','Japan',4,35.6595,139.7005,165,'wifi,gym,restaurant,bar',IMG.tokyo,'Modern tower hotel above Shibuya crossing.'],
+ ['Seine Lumière Paris','Paris','France',5,48.8566,2.3522,280,'spa,wifi,gym,restaurant,bar',IMG.paris,'Elegant Parisian hotel near the Seine.'],
+ ['Palm Jumeirah Linn Resort','Dubai','UAE',5,25.1124,55.1390,320,'pool,spa,wifi,gym,restaurant,bar,beach,parking',IMG.dubai,'Beach resort on the Palm with private cabanas.'],
+ ['Harbour Lights Sydney','Sydney','Australia',4,-33.8568,151.2153,175,'pool,wifi,gym,restaurant,bar',IMG.sydney,'Harbour-view rooms near the Opera House.'],
+ ['Manhattan Linn Tower','New York','USA',4,40.7580,-73.9855,260,'wifi,gym,restaurant,bar',IMG.newyork,'Times Square tower with city-view suites.'],
+ ['KLCC Linn Residence','Kuala Lumpur','Malaysia',4,3.1579,101.7116,95,'pool,wifi,gym,restaurant,parking',IMG.kl,'Residences facing the Petronas Towers.'],
+ ['Ubud Jungle Retreat','Bali','Indonesia',5,-8.5069,115.2625,140,'pool,spa,wifi,restaurant,bar',IMG.bali,'Jungle villas, yoga deck and spa in Ubud.'],
+ ['Mandalay Palace Hotel','Mandalay','Myanmar',4,21.9588,96.0891,70,'pool,wifi,restaurant,parking,gym',IMG.mandalay,'Garden hotel near Mandalay Hill and the palace moat.']];
+const ROOM_TYPES=[['Deluxe King',1,2,32,IMG.room1],['Executive Twin',1.35,3,42,IMG.room2],['Grand Suite',2.2,4,75,IMG.room3]];
+const DEFAULT_SITE={
+ siteName:'Linn Hotels',logoText:'🏨 Linn Hotels',
+ heroTitle:'Find your perfect stay',heroSubtitle:'Hand-picked hotels in 12 cities — book in minutes, demo payment only.',
+ heroImage:IMG.hero,announcement:'🎉 WELCOME10 — 10% off your first booking (demo)',
+ promoBanners:[{id:'p1',title:'Stay 3+ nights, save more',text:'Use LONGSTAY15 for 15% off (demo).',image:IMG.hero,active:true}],
+ colors:{bg:'#f6f7fb',accent:'#0b6e4f',header:'#0f2a3d',footer:'#0f2a3d',button:'#0b6e4f'},
+ font:'system-ui',footerText:'© Linn Hotels — demo reservation software. No real payment is taken.',
+ sections:{hero:true,search:true,featured:true,hotels:true,promos:true,reviews:true,loyalty:true,footer:true},
+ featuredHotelIds:[1,3,7,11],
+ currencies:{GBP:{rate:1,symbol:'£'},USD:{rate:1.27,symbol:'$'},EUR:{rate:1.17,symbol:'€'},MMK:{rate:4200,symbol:'K '},SGD:{rate:1.70,symbol:'S$'},JPY:{rate:190,symbol:'¥'}},
+ promoCodes:[{code:'WELCOME10',percent:10,active:true},{code:'LONGSTAY15',percent:15,active:true,minNights:3},{code:'LINN20',percent:20,active:true}],
+ loyaltyRate:1, // points per GBP spent
+};
+function mergeSite(stored){ // deep merge defaults <- stored (plain objects), arrays/scalars replace
+ if(!stored||typeof stored!=='object') return JSON.parse(JSON.stringify(DEFAULT_SITE));
+ const out=JSON.parse(JSON.stringify(DEFAULT_SITE));
+ (function merge(dst,src){ for(const k of Object.keys(src)){ const v=src[k];
+   if(v&&typeof v==='object'&&!Array.isArray(v)&&dst[k]&&typeof dst[k]==='object'&&!Array.isArray(dst[k])) merge(dst[k],v);
+   else if(v!==undefined) dst[k]=v; } })(out,stored);
+ return out;
+}
+function hashPassword(pw){ const salt=crypto.randomBytes(16).toString('hex');
+ const hash=crypto.pbkdf2Sync(String(pw),salt,120000,32,'sha256').toString('hex'); return salt+':'+hash; }
+function verifyPassword(pw,stored){ try{ const [salt,hash]=String(stored).split(':');
+ const calc=crypto.pbkdf2Sync(String(pw),salt,120000,32,'sha256');
+ return crypto.timingSafeEqual(calc,Buffer.from(hash,'hex')); }catch(e){ return false; } }
+function sha256(s){ return crypto.createHash('sha256').update(String(s)).digest('hex'); }
+function timingSafeEq(a,b){ const ba=Buffer.from(String(a||'')),bb=Buffer.from(String(b||''));
+ if(ba.length!==bb.length){ crypto.timingSafeEqual(ba,ba); return false; } return crypto.timingSafeEqual(ba,bb); }
+function isAdmin(req,body){ const expected=process.env.ADMIN_PASSWORD; if(!expected) return false; // fail-closed
+ const given=(req&&req.headers&&(req.headers['x-admin-password']||req.headers['X-Admin-Password']))||(body&&body.adminPassword)||'';
+ return timingSafeEq(given,expected); }
+const ADDONS={breakfast:{price:15,perNight:true,label:'Breakfast'},spa:{price:40,perNight:false,label:'Spa session'},
+ roomService:{price:25,perNight:false,label:'Room service credit'},airportTransfer:{price:35,perNight:false,label:'Airport transfer'}};
+function nightsBetween(a,b){ const ms=Date.parse(b)-Date.parse(a); return Math.round(ms/86400000); }
+
+const ATTRACTIONS={
+ 'London':[['Tower of London','Landmark','3.2 km',4.8],['British Museum','Museum','2.1 km',4.9],['London Eye','Viewpoint','1.4 km',4.6],['Borough Market','Food','2.8 km',4.7]],
+ 'Singapore':[['Gardens by the Bay','Garden','0.8 km',4.8],['Marina Bay Sands SkyPark','Viewpoint','0.5 km',4.7],['Merlion Park','Landmark','1.1 km',4.5],['Chinatown','Culture','2.4 km',4.6]],
+ 'Yangon':[['Shwedagon Pagoda','Temple','1.2 km',4.9],['Bogyoke Aung San Market','Market','2.0 km',4.5],['Kandawgyi Lake','Park','1.6 km',4.6],['Chaukhtatgyi Buddha','Temple','2.7 km',4.7]],
+ 'Bangkok':[['Grand Palace','Landmark','2.3 km',4.8],['Wat Arun','Temple','3.1 km',4.8],['Chatuchak Market','Market','8.5 km',4.6],['ICONSIAM','Shopping','1.9 km',4.7]],
+ 'Tokyo':[['Shibuya Crossing','Landmark','0.3 km',4.7],['Meiji Shrine','Shrine','1.5 km',4.8],['Shibuya Sky','Viewpoint','0.2 km',4.8],['Yoyogi Park','Park','1.2 km',4.6]],
+ 'Paris':[['Eiffel Tower','Landmark','2.6 km',4.8],['Louvre Museum','Museum','1.3 km',4.8],['Notre-Dame','Cathedral','0.9 km',4.8],['Montmartre','Culture','4.2 km',4.7]],
+ 'Dubai':[['Burj Khalifa','Landmark','12 km',4.8],['Palm Jumeirah Boardwalk','Beach','0.6 km',4.6],['Dubai Marina','Waterfront','4.5 km',4.7],['Aquaventure Waterpark','Water park','1.1 km',4.7]],
+ 'Sydney':[['Sydney Opera House','Landmark','0.7 km',4.8],['Harbour Bridge','Landmark','1.0 km',4.8],['The Rocks','Culture','0.9 km',4.6],['Bondi Beach','Beach','8.0 km',4.7]],
+ 'New York':[['Times Square','Landmark','0.2 km',4.6],['Central Park','Park','1.6 km',4.8],['Empire State Building','Viewpoint','1.1 km',4.7],['MoMA','Museum','0.8 km',4.7]],
+ 'Kuala Lumpur':[['Petronas Towers','Landmark','0.4 km',4.8],['KLCC Park','Park','0.5 km',4.7],['Batu Caves','Temple','13 km',4.6],['Jalan Alor','Food','2.2 km',4.5]],
+ 'Bali':[['Sacred Monkey Forest','Nature','1.0 km',4.6],['Tegalalang Rice Terrace','Nature','9.5 km',4.7],['Ubud Palace','Culture','0.8 km',4.5],['Campuhan Ridge Walk','Walk','1.4 km',4.7]],
+ 'Mandalay':[['Mandalay Hill','Viewpoint','3.0 km',4.7],['Kuthodaw Pagoda','Temple','2.5 km',4.8],['U Bein Bridge','Landmark','11 km',4.8],['Mandalay Palace','Palace','1.8 km',4.5]]};
+function attractionsFor(city){ const list=ATTRACTIONS[city]||[];
+ return list.map(a=>({name:a[0],type:a[1],distance:a[2],rating:a[3],city})); }
+const WMO={0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Fog',51:'Light drizzle',53:'Drizzle',55:'Drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',71:'Light snow',73:'Snow',75:'Heavy snow',80:'Rain showers',81:'Rain showers',82:'Violent showers',95:'Thunderstorm',96:'Thunderstorm, hail',99:'Thunderstorm, hail'};
+const weatherCache=new Map();
+async function fetchWeather(lat,lng){
+ const key=Number(lat).toFixed(2)+','+Number(lng).toFixed(2); const hit=weatherCache.get(key);
+ if(hit&&Date.now()-hit.at<30*60*1000) return {...hit.data,cached:true};
+ try{ const url=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5`;
+  const r=await fetch(url,{signal:AbortSignal.timeout(8000)}); if(!r.ok) throw new Error('Open-Meteo '+r.status);
+  const j=await r.json(); const cur=j.current||{},daily=j.daily||{};
+  const data={source:'Open-Meteo (live)',demo:false,lat:Number(lat),lng:Number(lng),
+   current:{tempC:cur.temperature_2m,humidity:cur.relative_humidity_2m,windKmh:cur.wind_speed_10m,code:cur.weather_code,condition:WMO[cur.weather_code]||'—',time:cur.time},
+   daily:(daily.time||[]).map((d,i)=>({date:d,code:daily.weather_code[i],condition:WMO[daily.weather_code[i]]||'—',
+     maxC:daily.temperature_2m_max[i],minC:daily.temperature_2m_min[i],rainChance:daily.precipitation_probability_max[i]}))};
+  weatherCache.set(key,{at:Date.now(),data}); return data;
+ }catch(e){ // deterministic demo fallback, clearly labelled
+  const seed=Math.abs(Math.round(Number(lat)*10+Number(lng)))%7;
+  return {source:'Demo fallback (Open-Meteo unreachable: '+e.message+')',demo:true,lat:Number(lat),lng:Number(lng),
+   current:{tempC:24+seed,humidity:60+seed,windKmh:10+seed,code:2,condition:'Partly cloudy',time:new Date().toISOString()},
+   daily:[0,1,2,3,4].map(i=>{const d=new Date(Date.now()+i*864e5);return{date:d.toISOString().slice(0,10),code:2,condition:'Partly cloudy',maxC:28+((seed+i)%4),minC:21+((seed+i)%3),rainChance:20+((seed+i)%5)*10};})}; }
+}
+// Dynamic pricing: weekend + season + occupancy multipliers, shown to guest
+function dynamicFactor(dateStr,occupancy){
+ const d=new Date(dateStr+'T12:00:00Z'); const dow=d.getUTCDay(),month=d.getUTCMonth()+1;
+ const weekend=(dow===5||dow===6)?1.25:(dow===0?1.10:1);
+ const season=[12,1,7,8].includes(month)?1.20:([4,5,9,10].includes(month)?1.10:0.95);
+ const occ=Number(occupancy)||0;
+ const occupancyF=occ>=0.9?1.35:(occ>=0.75?1.20:(occ>=0.5?1.10:(occ>=0.25?1:0.92)));
+ return {factor:+(weekend*season*occupancyF).toFixed(3),weekend,season,occupancy:occupancyF,occupancyRate:+occ.toFixed(2)};
+}
+function nightlyPrices(roomPrice,checkIn,nights,occupancy){
+ const out=[]; const start=new Date(checkIn+'T12:00:00Z');
+ for(let i=0;i<nights;i++){ const d=new Date(start.getTime()+i*864e5); const ds=d.toISOString().slice(0,10);
+  const f=dynamicFactor(ds,occupancy); out.push({date:ds,factor:f.factor,weekend:f.weekend,season:f.season,
+   occupancyFactor:f.occupancy,price:Math.round(roomPrice*f.factor)}); }
+ return out;
+}
+const GROUP_MIN_ROOMS=5, GROUP_DISCOUNT_PERCENT=10;
+function priceBooking({roomPrice,checkIn,checkOut,rooms=1,addons=[],promoCode,site,occupancy=0,giftCardBalance=0}){
+ const nights=nightsBetween(checkIn,checkOut);
+ if(!Number.isFinite(nights)||nights<1||nights>90) throw Object.assign(new Error('Invalid dates: 1-90 nights'),{status:400});
+ if(!(roomPrice>0)) throw Object.assign(new Error('Invalid room price'),{status:400});
+ rooms=Math.min(50,Math.max(1,parseInt(rooms,10)||1));
+ const nightly=nightlyPrices(roomPrice,checkIn,nights,occupancy);
+ const avgMultiplier=+(nightly.reduce((a,n)=>a+n.factor,0)/nights).toFixed(3);
+ const base=+(nightly.reduce((a,n)=>a+n.price,0)*rooms).toFixed(2);
+ let addonsTotal=0; const addonLines=[];
+ for(const key of (addons||[])){ const a=ADDONS[key]; if(!a) continue;
+   const amt=+(a.price*(a.perNight?nights:1)*rooms).toFixed(2); addonsTotal+=amt; addonLines.push({key,label:a.label,amount:amt}); }
+ const subtotal=+(base+addonsTotal).toFixed(2);
+ let discount=0,promo=null;
+ if(promoCode){ const codes=(site&&site.promoCodes)||DEFAULT_SITE.promoCodes;
+   const found=codes.find(c=>c.active!==false&&String(c.code).toUpperCase()===String(promoCode).trim().toUpperCase());
+   if(found&&(!found.minNights||nights>=found.minNights)){ promo=found.code; discount=+(subtotal*found.percent/100).toFixed(2); } }
+ const isGroup=rooms>=GROUP_MIN_ROOMS;
+ const groupDiscount=isGroup?+((subtotal-discount)*GROUP_DISCOUNT_PERCENT/100).toFixed(2):0;
+ const tax=+((subtotal-discount-groupDiscount)*0.10).toFixed(2);
+ const totalBeforeGift=+(subtotal-discount-groupDiscount+tax).toFixed(2);
+ const giftCardApplied=+Math.min(Math.max(0,Number(giftCardBalance)||0),totalBeforeGift).toFixed(2);
+ const total=+(totalBeforeGift-giftCardApplied).toFixed(2);
+ const loyaltyRate=(site&&site.loyaltyRate!=null)?Number(site.loyaltyRate):1;
+ const points=Math.floor(total*loyaltyRate);
+ return {nights,rooms,base,addons:addonLines,addonsTotal:+addonsTotal.toFixed(2),subtotal,promo,discount,tax,total,points,currency:'GBP',
+  dynamic:{avgMultiplier,occupancyRate:+(Number(occupancy)||0).toFixed(2),nightly},
+  isGroup,groupDiscount,groupDiscountPercent:isGroup?GROUP_DISCOUNT_PERCENT:0,giftCardApplied,totalBeforeGift};
+}
+async function ensureDb(db){
+ await db.query(`CREATE TABLE IF NOT EXISTS hotels(id SERIAL PRIMARY KEY,name TEXT,city TEXT,country TEXT,stars INT,lat DOUBLE PRECISION,lng DOUBLE PRECISION,base_price NUMERIC,amenities TEXT,image TEXT,description TEXT,active BOOLEAN DEFAULT true,created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS rooms(id SERIAL PRIMARY KEY,hotel_id INT REFERENCES hotels(id) ON DELETE CASCADE,name TEXT,price NUMERIC,capacity INT,size_m2 INT,image TEXT,total_units INT DEFAULT 10,active BOOLEAN DEFAULT true)`);
+ await db.query(`CREATE TABLE IF NOT EXISTS users(id SERIAL PRIMARY KEY,name TEXT,email TEXT UNIQUE,pass_hash TEXT,loyalty_points INT DEFAULT 0,created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS sessions(id SERIAL PRIMARY KEY,user_id INT REFERENCES users(id) ON DELETE CASCADE,token_hash TEXT,expires_at TIMESTAMPTZ,created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS bookings(id SERIAL PRIMARY KEY,code TEXT UNIQUE,user_id INT,hotel_id INT,room_id INT,guest_name TEXT,guest_email TEXT,check_in DATE,check_out DATE,guests INT,rooms_count INT,addons JSONB,promo_code TEXT,subtotal NUMERIC,discount NUMERIC,tax NUMERIC,total NUMERIC,points_earned INT,status TEXT DEFAULT 'confirmed',created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS reviews(id SERIAL PRIMARY KEY,hotel_id INT,user_id INT,author TEXT,rating INT,comment TEXT,approved BOOLEAN DEFAULT true,created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS messages(id SERIAL PRIMARY KEY,hotel_id INT,user_id INT,sender TEXT,body TEXT,created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS notifications(id SERIAL PRIMARY KEY,user_id INT,kind TEXT,body TEXT,is_read BOOLEAN DEFAULT false,created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS api_logs(id SERIAL PRIMARY KEY,method TEXT,path TEXT,action TEXT,status INT,detail TEXT,created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS gift_cards(id SERIAL PRIMARY KEY,code TEXT UNIQUE,amount NUMERIC,balance NUMERIC,buyer_name TEXT,buyer_email TEXT,recipient TEXT,status TEXT DEFAULT 'active',created_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`CREATE TABLE IF NOT EXISTS room_status(id SERIAL PRIMARY KEY,room_id INT REFERENCES rooms(id) ON DELETE CASCADE,unit_no INT,status TEXT DEFAULT 'clean',updated_by TEXT,updated_at TIMESTAMPTZ DEFAULT now(),UNIQUE(room_id,unit_no))`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS company TEXT`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS is_group BOOLEAN DEFAULT false`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS gift_card_code TEXT`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS gift_amount NUMERIC DEFAULT 0`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS dynamic_multiplier NUMERIC`);
+ await db.query(`CREATE TABLE IF NOT EXISTS site_content(id INT PRIMARY KEY,content JSONB,updated_at TIMESTAMPTZ DEFAULT now())`);
+ const c=await db.query('SELECT count(*)::int AS n FROM hotels');
+ if(c.rows[0].n===0){
+  for(const h of HOTELS){ const r=await db.query('INSERT INTO hotels(name,city,country,stars,lat,lng,base_price,amenities,image,description) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',h);
+   for(const rt of ROOM_TYPES) await db.query('INSERT INTO rooms(hotel_id,name,price,capacity,size_m2,image) VALUES($1,$2,$3,$4,$5,$6)',[r.rows[0].id,rt[0],Math.round(h[6]*rt[1]),rt[2],rt[3],rt[4]]); }
+  const seedReviews=[[1,'Aung',5,'Beautiful Thames view, spotless room.'],[3,'May',5,'Pagoda view at sunset is unforgettable.'],[7,'Sara',4,'Great beach, spa was excellent.']];
+  for(const rv of seedReviews) await db.query('INSERT INTO reviews(hotel_id,author,rating,comment) VALUES($1,$2,$3,$4)',rv);
+ }
+ const s=await db.query('SELECT content FROM site_content WHERE id=1');
+ if(!s.rows.length) await db.query('INSERT INTO site_content(id,content) VALUES(1,$1)',[JSON.stringify(DEFAULT_SITE)]);
+}
+async function getSite(db){ if(!db) return mergeSite(null);
+ const r=await db.query('SELECT content FROM site_content WHERE id=1'); return mergeSite(r.rows[0]&&r.rows[0].content); }
+async function logApi(db,method,path,action,status,detail){ if(!db) return;
+ try{ await db.query('INSERT INTO api_logs(method,path,action,status,detail) VALUES($1,$2,$3,$4,$5)',[method,path,action,status,String(detail||'').slice(0,500)]); }catch(e){} }
+function redact(obj){ const clone=JSON.parse(JSON.stringify(obj||{}));
+ (function walk(o){ for(const k of Object.keys(o)){ if(/pass|token|card|cvv|secret/i.test(k)) o[k]='[redacted]';
+   else if(o[k]&&typeof o[k]==='object') walk(o[k]); } })(clone); return clone; }
+module.exports={getPool,ensureDb,getSite,mergeSite,DEFAULT_SITE,HOTELS,ROOM_TYPES,IMG,ADDONS,priceBooking,nightsBetween,
+ hashPassword,verifyPassword,sha256,isAdmin,timingSafeEq,logApi,redact,
+ ATTRACTIONS,attractionsFor,fetchWeather,dynamicFactor,nightlyPrices,GROUP_MIN_ROOMS,GROUP_DISCOUNT_PERCENT};

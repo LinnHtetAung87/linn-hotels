@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linn Hotels</title><link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+</head><body>
+<div id="announcement" class="announcement"></div>
+<div id="demoBanner" class="demo hidden"></div>
+<header id="siteHeader"><div class="wrap headerRow">
+ <a href="#" id="logoText" class="logo">🏨 Linn Hotels</a>
+ <nav>
+  <button data-nav="home" data-i18n="navHotels">Hotels</button>
+  <button data-nav="bookings" data-i18n="navBookings">My bookings</button>
+  <button data-nav="wishlist" data-i18n="navWishlist">Wishlist</button>
+  <button data-nav="compare" data-i18n="navCompare">Compare</button>
+  <button data-nav="giftcards" data-i18n="navGiftCards">Gift cards</button>
+  <button data-nav="account" data-i18n="navAccount">Account</button>
+  <button data-nav="admin" data-i18n="navAdmin">Admin</button>
+ </nav>
+ <div class="headerTools">
+  <select id="currencySel" aria-label="Currency"></select>
+  <button id="langBtn">မြန်မာ</button>
+  <button id="darkBtn" aria-label="Dark mode">🌙</button>
+ </div>
+</div></header>
+
+<main class="wrap">
+ <!-- HOME -->
+ <section id="view-home">
+  <div id="hero" class="hero"><div class="heroText"><h1 id="heroTitle"></h1><p id="heroSubtitle"></p></div></div>
+  <form id="searchForm" class="card searchBar">
+   <label><span data-i18n="city">City / hotel</span><input id="searchCity" list="cityList" placeholder="London, Yangon…"><datalist id="cityList"></datalist></label>
+   <label><span data-i18n="checkIn">Check-in</span><input type="date" id="searchIn" required></label>
+   <label><span data-i18n="checkOut">Check-out</span><input type="date" id="searchOut" required></label>
+   <label><span data-i18n="guests">Guests</span><input type="number" id="searchGuests" min="1" max="10" value="2"></label>
+   <button class="primary" type="submit" data-i18n="search">Search</button>
+  </form>
+  <div id="promoSection"><div id="promoBanners" class="promoGrid"></div></div>
+  <div id="featuredSection"><h2 data-i18n="featured">Featured hotels</h2><div id="featuredGrid" class="grid"></div></div>
+  <div class="layout">
+   <aside class="card filters">
+    <h3 data-i18n="filters">Filters</h3>
+    <label><span data-i18n="minStars">Minimum stars</span><select id="filterStars"><option value="0">Any</option><option>3</option><option>4</option><option>5</option></select></label>
+    <label><span data-i18n="maxPrice">Max price / night (GBP)</span><input type="number" id="filterPrice" min="0" placeholder="300"></label>
+    <div id="amenityFilters"></div>
+    <label><span data-i18n="sortBy">Sort by</span><select id="sortSel"><option value="stars">Stars</option><option value="priceAsc">Price ↑</option><option value="priceDesc">Price ↓</option><option value="rating">Rating</option></select></label>
+    <button id="clearFilters" data-i18n="clear">Clear filters</button>
+   </aside>
+   <div id="hotelsSection"><h2><span data-i18n="hotels">Hotels</span> <span id="hotelCount" class="muted"></span></h2>
+    <div id="hotelGrid" class="grid"></div><p id="noHotels" class="muted hidden" data-i18n="noHotels">No hotels match.</p></div>
+  </div>
+  <div id="loyaltySection" class="card"><h2 data-i18n="loyalty">Loyalty</h2><p id="loyaltyText"></p></div>
+  <div id="reviewsSection"><h2 data-i18n="guestReviews">Guest reviews</h2><div id="homeReviews" class="grid"></div></div>
+ </section>
+
+ <!-- DETAIL -->
+ <section id="view-detail" class="hidden">
+  <button id="backBtn" data-i18n="back">← Back</button>
+  <div id="detailBody"></div>
+  <h3 data-i18n="rooms">Rooms</h3><div id="roomGrid" class="grid"></div>
+  <h3 data-i18n="virtualTour">Virtual tour (drag to look around)</h3>
+  <div class="row wrapRow" id="tourScenes"></div>
+  <div id="tourViewer" class="tourViewer" aria-label="Virtual tour"><div id="tourHint" class="tourHint" data-i18n="dragHint">↔ Drag to look around</div></div>
+  <h3 data-i18n="weatherAtHotel">Weather at hotel</h3><div id="hotelWeather" class="card">…</div>
+  <h3 data-i18n="nearbyAttractions">Nearby attractions</h3><div id="hotelAttractions" class="grid"></div>
+  <h3 data-i18n="priceCalendar">Price calendar (dynamic pricing)</h3>
+  <p class="muted" data-i18n="dynamicNote">Prices move with weekend, season and occupancy — the multiplier is shown on each day.</p>
+  <div id="priceCalendar" class="calendar"></div>
+  <h3 data-i18n="map">Map</h3><div id="hotelMap" class="map"></div><p id="mapFallback" class="muted"></p>
+  <h3 data-i18n="chatHotel">Chat with hotel</h3>
+  <div class="card"><div id="chatBox" class="chatBox"></div>
+   <div class="row"><input id="chatInput" placeholder="Message…"><button id="chatSend" class="primary" data-i18n="send">Send</button></div></div>
+  <h3 data-i18n="reviews">Reviews</h3><div id="detailReviews"></div>
+  <form id="reviewForm" class="card"><h4 data-i18n="writeReview">Write a review</h4>
+   <label><span data-i18n="yourName">Your name</span><input id="reviewAuthor"></label>
+   <label><span data-i18n="rating">Rating</span><select id="reviewRating"><option>5</option><option>4</option><option>3</option><option>2</option><option>1</option></select></label>
+   <label><span data-i18n="comment">Comment</span><textarea id="reviewComment" required></textarea></label>
+   <button class="primary" data-i18n="submitReview">Submit review</button></form>
+ </section>
+
+ <!-- BOOKINGS -->
+ <section id="view-bookings" class="hidden"><h2 data-i18n="navBookings">My bookings</h2>
+  <form id="findBookingsForm" class="card row"><input id="findEmail" type="email" placeholder="Booking email"><button class="primary" data-i18n="find">Find</button></form>
+  <div id="bookingList"></div></section>
+
+ <!-- WISHLIST / COMPARE -->
+ <section id="view-wishlist" class="hidden"><h2 data-i18n="navWishlist">Wishlist</h2><div id="wishlistGrid" class="grid"></div></section>
+ <section id="view-compare" class="hidden"><h2 data-i18n="navCompare">Compare hotels</h2><div id="compareBody"></div></section>
+
+ <!-- GIFT CARDS -->
+ <section id="view-giftcards" class="hidden"><h2 data-i18n="navGiftCards">Gift cards</h2>
+  <div class="grid2">
+   <form id="giftBuyForm" class="card"><h3 data-i18n="buyGiftCard">Buy a gift card (demo)</h3>
+    <label><span data-i18n="amount">Amount (£10–£1000)</span><input id="giftAmount" type="number" min="10" max="1000" value="100" required></label>
+    <label><span data-i18n="yourName">Your name</span><input id="giftBuyerName"></label>
+    <label>Email<input id="giftBuyerEmail" type="email" required></label>
+    <label><span data-i18n="recipient">Recipient</span><input id="giftRecipient"></label>
+    <button class="primary" data-i18n="buyGiftCard">Buy gift card</button>
+    <p id="giftBuyResult"></p></form>
+   <form id="giftBalanceForm" class="card"><h3 data-i18n="checkBalance">Check balance</h3>
+    <label><span data-i18n="giftCardCode">Gift card code</span><input id="giftCheckCode" placeholder="GC-…"></label>
+    <button class="primary" data-i18n="checkBalance">Check balance</button>
+    <p id="giftBalanceResult"></p></form>
+  </div></section>
+
+ <!-- ACCOUNT -->
+ <section id="view-account" class="hidden"><h2 data-i18n="navAccount">Account</h2>
+  <div id="accountInfo" class="card"></div>
+  <div class="grid2">
+   <form id="loginForm" class="card"><h3 data-i18n="login">Log in</h3>
+    <label>Email<input id="loginEmail" type="email" required></label>
+    <label><span data-i18n="password">Password</span><input id="loginPassword" type="password" required></label>
+    <button class="primary" data-i18n="login">Log in</button></form>
+   <form id="registerForm" class="card"><h3 data-i18n="register">Register</h3>
+    <label><span data-i18n="yourName">Your name</span><input id="regName" required></label>
+    <label>Email<input id="regEmail" type="email" required></label>
+    <label><span data-i18n="password">Password</span><input id="regPassword" type="password" minlength="6" required></label>
+    <button class="primary" data-i18n="register">Register</button></form>
+  </div>
+  <button id="logoutBtn" class="hidden" data-i18n="logout">Log out</button>
+  <h3 data-i18n="apiLog">API JSON log (this browser)</h3>
+  <div class="row"><button id="refreshLog" data-i18n="refresh">Refresh</button><button id="clearLog" data-i18n="clear">Clear</button></div>
+  <pre id="apiLogView" class="logView"></pre>
+ </section>
+
+ <!-- ADMIN -->
+ <section id="view-admin" class="hidden"><h2 data-i18n="adminPanel">Admin panel</h2>
+  <form id="adminLoginForm" class="card row"><input id="adminPassword" type="password" placeholder="ADMIN_PASSWORD" autocomplete="off">
+   <button class="primary" data-i18n="unlock">Unlock</button><span id="adminStatus" class="muted"></span></form>
+  <div id="adminBody" class="hidden">
+   <div class="tabs" id="adminTabs">
+    <button data-tab="analytics" class="active">Analytics</button><button data-tab="site">Site control</button>
+    <button data-tab="hotels">Hotels</button><button data-tab="rooms">Rooms</button><button data-tab="bookings">Bookings</button>
+    <button data-tab="housekeeping">Housekeeping</button><button data-tab="revenue">Revenue</button><button data-tab="chat">Chat</button><button data-tab="reviews">Reviews</button><button data-tab="logs">API logs</button>
+   </div>
+   <div id="tab-analytics" class="tabPane"><div id="analyticsCards" class="grid"></div>
+    <h3>Revenue by city</h3><canvas id="chartCity" width="700" height="260"></canvas>
+    <h3>Bookings by day (30d)</h3><canvas id="chartDay" width="700" height="260"></canvas>
+    <div id="analyticsTables"></div></div>
+   <div id="tab-site" class="tabPane hidden">
+    <p class="muted">Everything here is stored in the <code>site_content</code> DB row and applied live on the customer site.</p>
+    <form id="siteForm" class="card">
+     <div class="grid2">
+      <label>Site name<input id="siteName"></label><label>Logo text<input id="siteLogo"></label>
+      <label>Hero title<input id="siteHeroTitle"></label><label>Hero subtitle<input id="siteHeroSubtitle"></label>
+      <label>Hero image URL<input id="siteHeroImage"></label>
+      <label>Upload hero image<input type="file" id="siteHeroUpload" accept="image/*"></label>
+      <label>Announcement banner<input id="siteAnnouncement"></label><label>Footer text<input id="siteFooter"></label>
+      <label>Font<select id="siteFont"><option>system-ui</option><option>Georgia,serif</option><option>'Segoe UI',sans-serif</option><option>Verdana,sans-serif</option></select></label>
+      <label>Loyalty points per £<input id="siteLoyaltyRate" type="number" step="0.1" min="0"></label>
+      <label>Featured hotel IDs (comma)<input id="siteFeatured"></label>
+     </div>
+     <h4>Colours</h4><div class="grid2" id="colorFields"></div>
+     <h4>Section visibility</h4><div id="sectionToggles" class="row wrapRow"></div>
+     <h4>Currency rates (per £1, JSON)</h4><textarea id="siteCurrencies" rows="4"></textarea>
+     <h4>Promo codes (JSON array: code, percent, active, minNights)</h4><textarea id="sitePromos" rows="4"></textarea>
+     <h4>Promo banners (JSON array: id, title, text, image, active)</h4><textarea id="siteBanners" rows="5"></textarea>
+     <button class="primary">💾 Save site content (live)</button> <span id="siteSaveStatus" class="muted"></span>
+    </form></div>
+   <div id="tab-hotels" class="tabPane hidden">
+    <form id="hotelForm" class="card"><h3>Add / edit hotel</h3><input type="hidden" id="hotelId">
+     <div class="grid2">
+      <label>Name<input id="hotelName" required></label><label>City<input id="hotelCity" required></label>
+      <label>Country<input id="hotelCountry"></label><label>Stars<input id="hotelStars" type="number" min="1" max="5" value="4"></label>
+      <label>Base price £<input id="hotelPrice" type="number" min="0"></label>
+      <label>Amenities (comma)<input id="hotelAmenities" placeholder="pool,spa,wifi,gym,restaurant,bar,parking,beach"></label>
+      <label>Latitude<input id="hotelLat" type="number" step="any"></label><label>Longitude<input id="hotelLng" type="number" step="any"></label>
+      <label>Image URL<input id="hotelImage"></label><label>Upload image<input type="file" id="hotelUpload" accept="image/*"></label>
+     </div><label>Description<textarea id="hotelDesc"></textarea></label>
+     <label class="check"><input type="checkbox" id="hotelActive" checked> Active</label>
+     <div class="row"><button class="primary">Save hotel</button><button type="button" id="hotelReset">New / clear</button></div></form>
+    <div id="adminHotels"></div></div>
+   <div id="tab-rooms" class="tabPane hidden">
+    <form id="roomForm" class="card"><h3>Add / edit room</h3><input type="hidden" id="roomId">
+     <div class="grid2">
+      <label>Hotel<select id="roomHotel"></select></label><label>Name<input id="roomName" required></label>
+      <label>Price £/night<input id="roomPrice" type="number" min="0"></label><label>Capacity<input id="roomCapacity" type="number" min="1" value="2"></label>
+      <label>Size m²<input id="roomSize" type="number" min="0" value="32"></label><label>Total units<input id="roomUnits" type="number" min="1" value="10"></label>
+      <label>Image URL<input id="roomImage"></label><label>Upload image<input type="file" id="roomUpload" accept="image/*"></label>
+     </div><label class="check"><input type="checkbox" id="roomActive" checked> Active</label>
+     <div class="row"><button class="primary">Save room</button><button type="button" id="roomReset">New / clear</button></div></form>
+    <div id="adminRooms"></div></div>
+   <div id="tab-bookings" class="tabPane hidden"><div id="adminBookings"></div></div>
+   <div id="tab-housekeeping" class="tabPane hidden">
+    <div id="housekeepingSummary" class="grid"></div>
+    <label>Hotel filter<select id="hkHotelFilter"><option value="">All hotels</option></select></label>
+    <div id="housekeepingList"></div></div>
+   <div id="tab-revenue" class="tabPane hidden">
+    <div id="revenueCards" class="grid"></div>
+    <h3>Revenue by hotel</h3><canvas id="chartHotel" width="700" height="260"></canvas>
+    <h3>Revenue by day (30d)</h3><canvas id="chartRevenueDay" width="700" height="260"></canvas>
+    <h3>Occupancy / room-nights by hotel</h3><canvas id="chartOccupancy" width="700" height="260"></canvas>
+    <div id="revenueTables"></div>
+    <h3>Gift cards</h3><div id="adminGiftCards"></div></div>
+   <div id="tab-chat" class="tabPane hidden"><div id="adminMessages"></div>
+    <form id="adminReplyForm" class="card row"><select id="replyHotel"></select><input id="replyBody" placeholder="Reply as hotel…" required>
+     <button class="primary">Reply</button></form></div>
+   <div id="tab-reviews" class="tabPane hidden"><div id="adminReviews"></div></div>
+   <div id="tab-logs" class="tabPane hidden"><button id="refreshServerLog">Refresh server logs</button><pre id="serverLogView" class="logView"></pre></div>
+  </div>
+ </section>
+</main>
+
+<!-- BOOKING MODAL -->
+<div id="bookingModal" class="modal hidden"><div class="modalCard">
+ <button id="closeBooking" class="closeBtn">✕</button><h2 data-i18n="bookNow">Book now</h2><div id="bookingSummary"></div>
+ <form id="bookingForm">
+  <div class="grid2">
+   <label><span data-i18n="checkIn">Check-in</span><input type="date" id="bookIn" required></label>
+   <label><span data-i18n="checkOut">Check-out</span><input type="date" id="bookOut" required></label>
+   <label><span data-i18n="guests">Guests</span><input type="number" id="bookGuests" min="1" max="10" value="2"></label>
+   <label><span data-i18n="roomsCount">Rooms</span><input type="number" id="bookRooms" min="1" max="50" value="1"></label>
+   <label><span data-i18n="yourName">Your name</span><input id="bookName" required></label>
+   <label>Email<input id="bookEmail" type="email" required></label>
+  </div>
+  <h4 data-i18n="addons">Add-ons</h4><div id="addonList"></div>
+  <div id="groupBox" class="card hidden"><b data-i18n="groupBooking">Group / corporate booking</b>
+   <p class="muted" data-i18n="groupNote">5+ rooms: 10% group discount applied automatically.</p>
+   <label><span data-i18n="company">Company</span><input id="bookCompany" placeholder="Company Ltd"></label></div>
+  <label><span data-i18n="promoCode">Promo code</span><input id="bookPromo" placeholder="WELCOME10"></label>
+  <label><span data-i18n="giftCardCode">Gift card code</span>
+   <span class="row"><input id="bookGiftCard" placeholder="GC-…"><button type="button" id="applyGiftCard" data-i18n="apply">Apply</button></span></label>
+  <p id="giftCardStatus" class="muted"></p>
+  <div id="priceBreakdown" class="card"></div>
+  <h4 data-i18n="demoPayment">Demo payment (no real money)</h4>
+  <div class="grid2">
+   <label><span data-i18n="cardNumber">Card number</span><input id="cardNumber" inputmode="numeric" placeholder="4242 4242 4242 4242" required></label>
+   <label><span data-i18n="expiry">Expiry MM/YY</span><input id="cardExpiry" placeholder="12/28" required></label>
+   <label>CVC<input id="cardCvc" inputmode="numeric" placeholder="123" required></label>
+   <label><span data-i18n="cardName">Name on card</span><input id="cardName" required></label>
+  </div><p class="muted" data-i18n="cardNote">Card is validated in your browser only and never sent or stored.</p>
+  <button class="primary big" data-i18n="confirmBooking">Confirm booking</button>
+  <p id="bookingResult"></p>
+ </form></div></div>
+
+<footer id="siteFooterEl"><div class="wrap"><p id="footerText"></p></div></footer>
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body></html>

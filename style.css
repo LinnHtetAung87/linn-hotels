@@ -1,0 +1,53 @@
+:root{--bg:#f6f7fb;--accent:#0b6e4f;--header:#0f2a3d;--footer:#0f2a3d;--button:#0b6e4f;--card:#fff;--text:#17202a;--muted:#667085;--border:#e2e6ee}
+body.dark{--bg:#10161d;--card:#1a232e;--text:#eef2f6;--muted:#9fb0c0;--border:#2c3a48}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:var(--bg);color:var(--text)}
+.wrap{max-width:1180px;margin:auto;padding:0 16px}.hidden{display:none!important}.muted{color:var(--muted)}
+.announcement{background:var(--accent);color:#fff;text-align:center;padding:8px;font-weight:600}
+.demo{background:#fff3cd;color:#664d03;text-align:center;padding:8px;font-weight:600}
+header{background:var(--header);color:#fff;position:sticky;top:0;z-index:20}
+.headerRow{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-top:10px;padding-bottom:10px}
+.logo{color:#fff;font-size:22px;font-weight:800;text-decoration:none}
+nav{display:flex;gap:6px;flex-wrap:wrap;flex:1}nav button,.headerTools button{background:transparent;color:#fff;border:1px solid #ffffff55;border-radius:20px;padding:6px 12px;cursor:pointer}
+.headerTools{display:flex;gap:6px}select,input,textarea{padding:9px;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--text);width:100%}
+label{display:block;font-size:14px;margin:6px 0}label span{display:block;margin-bottom:4px;color:var(--muted)}
+button{padding:9px 14px;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--text);cursor:pointer}
+.primary{background:var(--button);color:#fff;border-color:var(--button);font-weight:700}.big{width:100%;font-size:17px;padding:13px}
+.hero{height:340px;border-radius:18px;background-size:cover;background-position:center;margin:18px 0;display:flex;align-items:flex-end;overflow:hidden}
+.heroText{background:linear-gradient(transparent,rgba(0,0,0,.65));color:#fff;width:100%;padding:70px 26px 24px}.heroText h1{font-size:42px;margin:0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin:12px 0}
+.searchBar{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:10px;align-items:end}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hotelCard{background:var(--card);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+.hotelCard img{width:100%;height:170px;object-fit:cover}.hotelCard .body{padding:14px}
+.price{font-size:20px;font-weight:800;color:var(--accent)}.stars{color:#f5a623}
+.chip{display:inline-block;background:var(--bg);border:1px solid var(--border);border-radius:20px;padding:2px 9px;margin:2px;font-size:12px}
+.row{display:flex;gap:8px;align-items:center}.row input{flex:1}.wrapRow{flex-wrap:wrap}
+.layout{display:grid;grid-template-columns:240px 1fr;gap:18px;align-items:start}.filters{position:sticky;top:76px}
+.promoGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin:14px 0}
+.promo{border-radius:14px;overflow:hidden;position:relative;color:#fff;min-height:130px;background-size:cover;background-position:center}
+.promo div{background:rgba(0,0,0,.45);height:100%;padding:18px}
+.map{height:320px;border-radius:14px;border:1px solid var(--border);background:var(--card)}
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.calendar div{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:7px;font-size:12px;text-align:center}
+.chatBox{max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.msg{max-width:75%;padding:9px 12px;border-radius:14px;background:var(--bg);border:1px solid var(--border)}
+.msg.hotel{align-self:flex-end;background:var(--accent);color:#fff}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;overflow:auto;padding:20px}
+.modalCard{background:var(--card);color:var(--text);max-width:720px;margin:auto;border-radius:16px;padding:22px;position:relative}
+.closeBtn{position:absolute;right:14px;top:14px}.check{display:flex;gap:8px;align-items:center}.check input{width:auto}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.tabs button.active{background:var(--accent);color:#fff}
+table{width:100%;border-collapse:collapse;background:var(--card)}th,td{border-bottom:1px solid var(--border);padding:8px;text-align:left;font-size:14px}
+.logView{background:#0d1420;color:#b7f0c9;padding:14px;border-radius:12px;max-height:420px;overflow:auto;font-size:12px;white-space:pre-wrap}
+footer{background:var(--footer);color:#fff;padding:26px 0;margin-top:34px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#17202a;color:#fff;padding:12px 20px;border-radius:24px;z-index:99}
+.detailImg{width:100%;height:360px;object-fit:cover;border-radius:16px}
+canvas{max-width:100%;background:var(--card);border:1px solid var(--border);border-radius:12px}
+@media(max-width:820px){.searchBar,.layout,.grid2{grid-template-columns:1fr}.heroText h1{font-size:30px}}
+.tourViewer{height:340px;border-radius:16px;border:1px solid var(--border);background-size:cover;background-repeat:no-repeat;background-position:50% 50%;cursor:grab;touch-action:none;position:relative;overflow:hidden}
+.tourViewer:active{cursor:grabbing}.tourHint{position:absolute;left:12px;bottom:12px;background:rgba(0,0,0,.55);color:#fff;padding:6px 12px;border-radius:20px;font-size:13px}
+.tourScenes button.active{background:var(--accent);color:#fff}
+.weatherNow{font-size:34px;font-weight:800}.weatherDays{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:10px}
+.weatherDays div{background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:10px;text-align:center}
+.hkUnit{display:inline-flex;flex-direction:column;gap:6px;border:1px solid var(--border);border-radius:12px;padding:10px;margin:4px;min-width:118px;background:var(--card)}
+.hkUnit select{padding:5px}.hk-clean{border-top:5px solid #1a9e54}.hk-dirty{border-top:5px solid #d97706}.hk-occupied{border-top:5px solid #2563eb}.hk-maintenance{border-top:5px solid #dc2626}
+.dynFactor{color:var(--accent);font-weight:700}
