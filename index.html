@@ -133,7 +133,7 @@
     <button data-tab="hotels">Hotels</button><button data-tab="rooms">Rooms</button><button data-tab="bookings">Bookings</button>
     <button data-tab="housekeeping">Housekeeping</button><button data-tab="revenue">Revenue</button><button data-tab="chat">Chat</button><button data-tab="reviews">Reviews</button><button data-tab="logs">API logs</button>
    </div>
-   <div id="tab-analytics" class="tabPane"><div id="analyticsCards" class="grid"></div>
+   <div id="tab-analytics" class="tabPane"><h3 data-i18n="integrations">Integrations</h3><div id="integrationsCards" class="grid"></div><div id="analyticsCards" class="grid"></div>
     <h3>Revenue by city</h3><canvas id="chartCity" width="700" height="260"></canvas>
     <h3>Bookings by day (30d)</h3><canvas id="chartDay" width="700" height="260"></canvas>
     <div id="analyticsTables"></div></div>
@@ -222,13 +222,18 @@
    <span class="row"><input id="bookGiftCard" placeholder="GC-…"><button type="button" id="applyGiftCard" data-i18n="apply">Apply</button></span></label>
   <p id="giftCardStatus" class="muted"></p>
   <div id="priceBreakdown" class="card"></div>
-  <h4 data-i18n="demoPayment">Demo payment (no real money)</h4>
-  <div class="grid2">
+  <h4 data-i18n="paymentMethod">Payment method</h4>
+  <div id="paymentMethods">
+   <label class="check"><input type="radio" name="payMethod" value="stripe" id="payStripe"> <span data-i18n="stripeTest">Stripe test checkout</span></label>
+   <label class="check"><input type="radio" name="payMethod" value="demo" id="payDemo" checked> <span data-i18n="demoPayment">Demo payment (no real money)</span></label>
+   <p id="stripeNote" class="muted"></p>
+  </div>
+  <div id="demoCardBox"><div class="grid2">
    <label><span data-i18n="cardNumber">Card number</span><input id="cardNumber" inputmode="numeric" placeholder="4242 4242 4242 4242" required></label>
    <label><span data-i18n="expiry">Expiry MM/YY</span><input id="cardExpiry" placeholder="12/28" required></label>
    <label>CVC<input id="cardCvc" inputmode="numeric" placeholder="123" required></label>
    <label><span data-i18n="cardName">Name on card</span><input id="cardName" required></label>
-  </div><p class="muted" data-i18n="cardNote">Card is validated in your browser only and never sent or stored.</p>
+  </div><p class="muted" data-i18n="cardNote">Card is validated in your browser only and never sent or stored.</p></div>
   <button class="primary big" data-i18n="confirmBooking">Confirm booking</button>
   <p id="bookingResult"></p>
  </form></div></div>

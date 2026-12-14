@@ -166,6 +166,13 @@ async function ensureDb(db){
  await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS gift_card_code TEXT`);
  await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS gift_amount NUMERIC DEFAULT 0`);
  await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS dynamic_multiplier NUMERIC`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_status TEXT DEFAULT 'demo_paid'`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS payment_provider TEXT DEFAULT 'demo'`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS stripe_session_id TEXT`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS email_status TEXT`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS points_awarded BOOLEAN DEFAULT false`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS gift_refunded BOOLEAN DEFAULT false`);
+ await db.query(`CREATE TABLE IF NOT EXISTS email_queue(id SERIAL PRIMARY KEY,booking_code TEXT,to_email TEXT,subject TEXT,status TEXT,detail TEXT,provider_id TEXT,created_at TIMESTAMPTZ DEFAULT now(),sent_at TIMESTAMPTZ)`);
  await db.query(`CREATE TABLE IF NOT EXISTS site_content(id INT PRIMARY KEY,content JSONB,updated_at TIMESTAMPTZ DEFAULT now())`);
  const c=await db.query('SELECT count(*)::int AS n FROM hotels');
  if(c.rows[0].n===0){
@@ -182,8 +189,104 @@ async function getSite(db){ if(!db) return mergeSite(null);
 async function logApi(db,method,path,action,status,detail){ if(!db) return;
  try{ await db.query('INSERT INTO api_logs(method,path,action,status,detail) VALUES($1,$2,$3,$4,$5)',[method,path,action,status,String(detail||'').slice(0,500)]); }catch(e){} }
 function redact(obj){ const clone=JSON.parse(JSON.stringify(obj||{}));
- (function walk(o){ for(const k of Object.keys(o)){ if(/pass|token|card|cvv|secret/i.test(k)) o[k]='[redacted]';
+ (function walk(o){ for(const k of Object.keys(o)){ if(/pass|token|card|cvv|secret|api_?key|authorization|stripe|resend/i.test(k)) o[k]='[redacted]';
    else if(o[k]&&typeof o[k]==='object') walk(o[k]); } })(clone); return clone; }
+
+// ---- Stripe (test mode) + Resend integrations: env-ready, keys never exposed ----
+function integrationsStatus(env){ env=env||process.env;
+ const stripeKey=String(env.STRIPE_SECRET_KEY||'').trim();
+ const resendKey=String(env.RESEND_API_KEY||'').trim();
+ const emailFrom=String(env.EMAIL_FROM||'').trim();
+ return {stripeConfigured:!!stripeKey,stripeTestMode:stripeKey.startsWith('sk_test_'),
+  resendConfigured:!!resendKey,emailFromConfigured:!!emailFrom,
+  emailConfigured:!!(resendKey&&emailFrom)}; }
+function safeOrigin(origin){ try{ const u=new URL(String(origin||''));
+  if(u.protocol==='https:'||u.hostname==='localhost'||u.hostname==='127.0.0.1') return u.origin; }catch(e){}
+ return 'https://linn-hotels.vercel.app'; }
+function stripSecrets(text,env){ let out=String(text||'');
+ for(const k of ['STRIPE_SECRET_KEY','RESEND_API_KEY']){ const v=String((env||process.env)[k]||'').trim();
+  if(v) out=out.split(v).join('[redacted]'); }
+ return out.replace(/sk_(test|live)_[A-Za-z0-9]+/g,'[redacted]').replace(/re_[A-Za-z0-9_]+/g,'[redacted]'); }
+function escHtml(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function createStripeCheckout(opts){ opts=opts||{}; const env=opts.env||process.env;
+ const key=String(env.STRIPE_SECRET_KEY||'').trim();
+ if(!key) return {configured:false,demoPayment:true,
+  note:'Stripe not configured (STRIPE_SECRET_KEY unset) — demo payment used. Free test mode: dashboard.stripe.com/test/apikeys'};
+ const booking=opts.booking||{}; const total=Number(booking.total);
+ if(!(total>0)) return {configured:true,skipped:true,note:'Nothing to pay (total £0).'};
+ const origin=safeOrigin(opts.origin);
+ const params=new URLSearchParams();
+ params.set('mode','payment');
+ params.set('success_url',origin+'/?payment=success&booking='+encodeURIComponent(booking.code||'')+'&session_id={CHECKOUT_SESSION_ID}');
+ params.set('cancel_url',origin+'/?payment=cancel&booking='+encodeURIComponent(booking.code||''));
+ if(booking.guest_email) params.set('customer_email',booking.guest_email);
+ params.set('client_reference_id',String(booking.code||''));
+ params.set('metadata[booking_code]',String(booking.code||''));
+ params.set('metadata[booking_id]',String(booking.id||''));
+ params.set('payment_intent_data[metadata][booking_code]',String(booking.code||''));
+ params.set('line_items[0][quantity]','1');
+ params.set('line_items[0][price_data][currency]','gbp');
+ params.set('line_items[0][price_data][unit_amount]',String(Math.round(total*100)));
+ params.set('line_items[0][price_data][product_data][name]',
+  ((opts.hotelName||'Linn Hotels')+' — '+(opts.roomName||'Room')).slice(0,120));
+ params.set('line_items[0][price_data][product_data][description]',
+  ('Booking '+(booking.code||'')+' · '+String(booking.check_in||'').slice(0,10)+' → '+String(booking.check_out||'').slice(0,10)+
+   (key.startsWith('sk_test_')?' · Stripe TEST mode (no real money)':'')).slice(0,250));
+ const fetchImpl=opts.fetchImpl||fetch;
+ const r=await fetchImpl('https://api.stripe.com/v1/checkout/sessions',{method:'POST',
+  headers:{Authorization:'Bearer '+key,'Content-Type':'application/x-www-form-urlencoded'},
+  body:params.toString(),signal:AbortSignal.timeout(15000)});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok||!j.url) throw Object.assign(new Error('Stripe checkout failed: '+
+  stripSecrets((j.error&&j.error.message)||('HTTP '+r.status),env)),{status:502});
+ return {configured:true,testMode:key.startsWith('sk_test_'),sessionId:j.id,checkoutUrl:j.url}; }
+async function verifyStripeSession(sessionId,opts){ opts=opts||{}; const env=opts.env||process.env;
+ const key=String(env.STRIPE_SECRET_KEY||'').trim();
+ if(!key) return {configured:false,paid:false,note:'Stripe not configured (STRIPE_SECRET_KEY unset).'};
+ if(!/^cs_[A-Za-z0-9_]+$/.test(String(sessionId||''))) throw Object.assign(new Error('Invalid Stripe session id'),{status:400});
+ const fetchImpl=opts.fetchImpl||fetch;
+ const r=await fetchImpl('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(sessionId),
+  {headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(15000)});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok) throw Object.assign(new Error('Stripe session check failed: '+
+  stripSecrets((j.error&&j.error.message)||('HTTP '+r.status),env)),{status:502});
+ return {configured:true,testMode:key.startsWith('sk_test_'),sessionId:j.id,
+  paid:j.payment_status==='paid',paymentStatus:j.payment_status||null,status:j.status||null,
+  amountTotal:j.amount_total,currency:j.currency,bookingCode:(j.metadata&&j.metadata.booking_code)||j.client_reference_id||null}; }
+function bookingEmailContent(opts){ const b=opts.booking||{}; const siteName=opts.siteName||'Linn Hotels';
+ const subject=siteName+' booking confirmed — '+(b.code||'');
+ const lines=[`Hello ${b.guest_name||'guest'},`,'',
+  `Your booking at ${opts.hotelName||'Linn Hotels'}${opts.city?' ('+opts.city+')':''} is confirmed.`,'',
+  'Booking code: '+(b.code||''),'Room: '+(opts.roomName||''),
+  'Check-in: '+String(b.check_in||'').slice(0,10),'Check-out: '+String(b.check_out||'').slice(0,10),
+  'Guests: '+(b.guests||1)+' · Rooms: '+(b.rooms_count||1),
+  'Total: £'+Number(b.total||0).toFixed(2),
+  b.points_earned?('Loyalty points earned: +'+b.points_earned):'','',
+  'Demo reservation software — '+(opts.paymentNote||'no real payment was taken.')];
+ const text=lines.filter(x=>x!=='').join('\n');
+ const html='<div style="font-family:system-ui,sans-serif;line-height:1.6"><h2>'+escHtml(subject)+'</h2>'+
+  lines.filter(Boolean).map(l=>'<p>'+escHtml(l)+'</p>').join('')+'</div>';
+ return {subject,text,html}; }
+async function sendBookingEmail(opts){ opts=opts||{}; const env=opts.env||process.env;
+ const key=String(env.RESEND_API_KEY||'').trim(); const from=String(env.EMAIL_FROM||'').trim();
+ const content=bookingEmailContent(opts); const to=(opts.booking||{}).guest_email;
+ if(!key||!from) return {configured:false,queued:true,sent:false,subject:content.subject,
+  note:'queued — no mail provider configured (set RESEND_API_KEY + EMAIL_FROM; Resend free tier available)'};
+ if(!/.+@.+\..+/.test(to||'')) return {configured:true,queued:true,sent:false,subject:content.subject,note:'queued — guest email invalid'};
+ try{ const fetchImpl=opts.fetchImpl||fetch;
+  const r=await fetchImpl('https://api.resend.com/emails',{method:'POST',
+   headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+   body:JSON.stringify({from,to:[to],subject:content.subject,html:content.html,text:content.text}),
+   signal:AbortSignal.timeout(15000)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) return {configured:true,queued:true,sent:false,subject:content.subject,
+   note:'queued — Resend send failed: '+stripSecrets(j.message||j.name||('HTTP '+r.status),env)};
+  return {configured:true,queued:false,sent:true,subject:content.subject,providerId:j.id||null,
+   note:'Confirmation email sent via Resend.'};
+ }catch(e){ return {configured:true,queued:true,sent:false,subject:content.subject,
+  note:'queued — Resend unreachable: '+stripSecrets(e.message,env)}; } }
+
 module.exports={getPool,ensureDb,getSite,mergeSite,DEFAULT_SITE,HOTELS,ROOM_TYPES,IMG,ADDONS,priceBooking,nightsBetween,
  hashPassword,verifyPassword,sha256,isAdmin,timingSafeEq,logApi,redact,
- ATTRACTIONS,attractionsFor,fetchWeather,dynamicFactor,nightlyPrices,GROUP_MIN_ROOMS,GROUP_DISCOUNT_PERCENT};
+ ATTRACTIONS,attractionsFor,fetchWeather,dynamicFactor,nightlyPrices,GROUP_MIN_ROOMS,GROUP_DISCOUNT_PERCENT,
+ integrationsStatus,createStripeCheckout,verifyStripeSession,sendBookingEmail,bookingEmailContent,safeOrigin,stripSecrets};

@@ -26,7 +26,14 @@ en:{navHotels:'Hotels',navBookings:'My bookings',navWishlist:'Wishlist',navCompa
  groupNote:'5+ rooms: 10% group discount applied automatically.',company:'Company',
  groupDiscount:'Group discount (10%)',giftCardApplied:'Gift card',dynamicPricing:'Dynamic pricing',
  lobby:'Lobby',poolScene:'Pool & spa',roomScene:'Room',balance:'Balance',giftBought:'Gift card created',
- occupancy:'Occupancy',clean:'Clean',dirty:'Dirty',occupied:'Occupied',maintenance:'Maintenance'},
+ occupancy:'Occupancy',clean:'Clean',dirty:'Dirty',occupied:'Occupied',maintenance:'Maintenance',
+ paymentMethod:'Payment method',stripeTest:'Stripe test checkout (free test mode, no real money)',
+ stripeReady:'Stripe test mode is connected — you will be redirected to Stripe to pay with a test card (4242 4242 4242 4242).',
+ stripeNotReady:'Stripe is not connected yet (STRIPE_SECRET_KEY unset) — demo payment will be used.',
+ redirectingStripe:'Redirecting to Stripe test checkout…',paymentSuccess:'Stripe test payment successful — booking confirmed!',
+ paymentCancelled:'Stripe checkout cancelled — booking cancelled, no payment taken.',
+ paymentPending:'Payment not completed yet.',emailSent:'Confirmation email sent.',emailQueued:'Confirmation email queued (mail provider not configured yet).',
+ integrations:'Integrations',configured:'Configured',notConfigured:'Not configured',testMode:'test mode'},
 my:{navHotels:'ဟိုတယ်များ',navBookings:'ကျွန်ုပ်၏ ဘွတ်ကင်များ',navWishlist:'စိတ်ကြိုက်စာရင်း',navCompare:'နှိုင်းယှဉ်',navAccount:'အကောင့်',navAdmin:'အက်ဒမင်',
  city:'မြို့ / ဟိုတယ်',checkIn:'ဝင်ရောက်ရက်',checkOut:'ထွက်ခွာရက်',guests:'ဧည့်သည်',search:'ရှာဖွေ',featured:'အထူးဟိုတယ်များ',
  filters:'စစ်ထုတ်ရန်',minStars:'အနည်းဆုံး ကြယ်',maxPrice:'အများဆုံးဈေး/ည (GBP)',sortBy:'အစီအစဉ်',clear:'ရှင်းလင်း',
@@ -51,7 +58,14 @@ my:{navHotels:'ဟိုတယ်များ',navBookings:'ကျွန်ု�
  groupNote:'အခန်း ၅ ခန်းနှင့်အထက်: ၁၀% အဖွဲ့လျှော့ဈေး အလိုအလျောက် ရပါသည်။',company:'ကုမ္ပဏီ',
  groupDiscount:'အဖွဲ့လျှော့ဈေး (10%)',giftCardApplied:'လက်ဆောင်ကတ်',dynamicPricing:'Dynamic ဈေးနှုန်း',
  lobby:'ဧည့်ခန်း',poolScene:'ရေကူးကန်',roomScene:'အခန်း',balance:'လက်ကျန်',giftBought:'လက်ဆောင်ကတ် ဖန်တီးပြီး',
- occupancy:'အခန်းပြည့်မှု',clean:'သန့်ရှင်း',dirty:'သန့်ရှင်းရန်လို',occupied:'ဧည့်သည်ရှိ',maintenance:'ပြုပြင်ဆဲ'}};
+ occupancy:'အခန်းပြည့်မှု',clean:'သန့်ရှင်း',dirty:'သန့်ရှင်းရန်လို',occupied:'ဧည့်သည်ရှိ',maintenance:'ပြုပြင်ဆဲ',
+ paymentMethod:'ငွေပေးချေနည်း',stripeTest:'Stripe test checkout (free test mode, ငွေအစစ်မဟုတ်)',
+ stripeReady:'Stripe test mode ချိတ်ပြီးပြီ — test card (4242 4242 4242 4242) ဖြင့် ပေးချေရန် Stripe သို့ သွားပါမည်။',
+ stripeNotReady:'Stripe မချိတ်ရသေးပါ (STRIPE_SECRET_KEY မထည့်ရသေး) — demo payment သုံးပါမည်။',
+ redirectingStripe:'Stripe test checkout သို့ သွားနေသည်…',paymentSuccess:'Stripe test payment အောင်မြင်ပြီး — ဘွတ်ကင် အတည်ပြုပြီး!',
+ paymentCancelled:'Stripe checkout ပယ်ဖျက်ပြီး — ဘွတ်ကင် ပယ်ဖျက်ပြီး၊ ငွေမယူပါ။',
+ paymentPending:'ငွေပေးချေမှု မပြီးသေးပါ။',emailSent:'အတည်ပြု email ပို့ပြီးပြီ။',emailQueued:'အတည်ပြု email queue ထဲမှာပါ (mail provider မချိတ်ရသေး)။',
+ integrations:'Integrations',configured:'ချိတ်ပြီး',notConfigured:'မချိတ်ရသေး',testMode:'test mode'}};
 let lang=localStorage.getItem('lh_lang')||'en';
 const t=k=>(I18N[lang]&&I18N[lang][k])||I18N.en[k]||k;
 const AMENITIES=['pool','spa','wifi','gym','restaurant','bar','parking','beach'];
@@ -94,13 +108,14 @@ function demoRooms(hotel){ return [['Deluxe King',1,2,32],['Executive Twin',1.35
  .map((r,i)=>({id:hotel.id*10+i+1,hotel_id:hotel.id,name:r[0],price:Math.round(hotel.base_price*r[1]),capacity:r[2],size_m2:r[3],image:ROOM_IMGS[i],total_units:10})); }
 const state={site:mergeSite(JSON.parse(localStorage.getItem('lh_site')||'null')),hotels:[],demo:false,
  user:JSON.parse(localStorage.getItem('lh_user')||'null'),token:localStorage.getItem('lh_token')||'',
- currency:localStorage.getItem('lh_currency')||'GBP',detail:null,rooms:[],bookRoom:null,adminPw:'',adminData:null,map:null,giftBalance:0};
+ currency:localStorage.getItem('lh_currency')||'GBP',detail:null,rooms:[],bookRoom:null,adminPw:'',adminData:null,map:null,giftBalance:0,
+ integrations:{stripeConfigured:false,stripeTestMode:false,resendConfigured:false,emailFromConfigured:false,emailConfigured:false}};
 let wishlist=JSON.parse(localStorage.getItem('lh_wishlist')||'[]');
 let compare=JSON.parse(localStorage.getItem('lh_compare')||'[]');
 function toast(msg){ const el=$('toast'); el.textContent=msg; el.classList.remove('hidden');
  setTimeout(()=>el.classList.add('hidden'),3200); }
 function redact(o){ const c=JSON.parse(JSON.stringify(o||{}));
- (function w(x){for(const k of Object.keys(x||{})){ if(/pass|token|card|cvv|secret/i.test(k))x[k]='[redacted]';
+ (function w(x){for(const k of Object.keys(x||{})){ if(/pass|token|card|cvv|secret|api_?key|authorization|stripe|resend/i.test(k))x[k]='[redacted]';
   else if(x[k]&&typeof x[k]==='object')w(x[k]);}})(c); return c; }
 function logApi(entry){ const logs=JSON.parse(localStorage.getItem('lh_api_log')||'[]');
  logs.unshift({at:new Date().toISOString(),...redact(entry)}); localStorage.setItem('lh_api_log',JSON.stringify(logs.slice(0,100))); }
@@ -321,7 +336,18 @@ window.startBooking=roomId=>{ state.bookRoom=state.rooms.find(r=>r.id===roomId);
  $('addonList').innerHTML=ADDON_KEYS.map(k=>`<label class="check"><input type="checkbox" class="addonCheck" value="${k}"> ${t(k)}</label>`).join('');
  document.querySelectorAll('.addonCheck').forEach(x=>x.onchange=updatePrice);
  $('bookingResult').textContent=''; state.giftBalance=0; $('bookGiftCard').value=''; $('giftCardStatus').textContent='';
- $('bookingModal').classList.remove('hidden'); updatePrice(); };
+ $('bookingModal').classList.remove('hidden'); applyPaymentUI(); updatePrice(); };
+
+function payMethod(){ const el=document.querySelector('input[name="payMethod"]:checked'); return el?el.value:'demo'; }
+function applyPaymentUI(){ const stripe=!!state.integrations.stripeConfigured;
+ const radio=$('payStripe'); if(radio){ radio.disabled=!stripe;
+  if(stripe&&!document.querySelector('input[name="payMethod"]:checked')) radio.checked=true; }
+ $('stripeNote').textContent=stripe?t('stripeReady'):t('stripeNotReady');
+ const useStripe=payMethod()==='stripe'&&stripe;
+ $('demoCardBox').classList.toggle('hidden',useStripe);
+ ['cardNumber','cardExpiry','cardCvc','cardName'].forEach(id=>{ $(id).required=!useStripe; }); }
+function emailNote(email){ if(!email) return '';
+ return '<br>📧 '+(email.sent?t('emailSent'):t('emailQueued')); }
 function currentPrice(){ if(!state.bookRoom) return null;
  return priceLocal(state.bookRoom,$('bookIn').value,$('bookOut').value,parseInt($('bookRooms').value,10)||1,
   [...document.querySelectorAll('.addonCheck:checked')].map(x=>x.value),$('bookPromo').value); }
@@ -345,7 +371,7 @@ function validCard(){ const num=$('cardNumber').value.replace(/[\s-]/g,'');
 function bookingCard(b){ const cancellable=['confirmed','checked_in'].includes(b.status);
  return `<div class="card"><b>${esc(b.code)}</b> · ${esc(b.hotel_name||'')} (${esc(b.city||'')}) — ${esc(b.room_name||'')}
   <br>${String(b.check_in).slice(0,10)} → ${String(b.check_out).slice(0,10)} · ${b.guests} ${t('guests')} · ${b.rooms_count} ${t('roomsCount')}
-  <br>${t('total')}: <b>${money(b.total)}</b> · +${b.points_earned||0} ${t('points')} · ${t('status')}: <b>${esc(b.status)}</b>
+  <br>${t('total')}: <b>${money(b.total)}</b> · +${b.points_earned||0} ${t('points')} · ${t('status')}: <b>${esc(b.status)}</b>${b.payment_status?` · 💳 ${esc(b.payment_provider||'demo')}/${esc(b.payment_status)}`:''}
   ${cancellable?`<br><button onclick="cancelBooking('${esc(b.code)}')">${t('cancel')}</button>`:''}</div>`; }
 async function loadMyBookings(){ let rows=[];
  if(state.demo){ rows=JSON.parse(localStorage.getItem('lh_bookings')||'[]'); }
@@ -402,6 +428,12 @@ function readSiteForm(){ const colors={},sections={};
   currencies:JSON.parse($('siteCurrencies').value),promoCodes:JSON.parse($('sitePromos').value),
   promoBanners:JSON.parse($('siteBanners').value)}; }
 function renderAdmin(){ const d=state.adminData; if(!d)return; const a=d.analytics||{totals:{},byCity:[],byDay:[],byStatus:[]};
+ const integ=d.integrations||state.integrations||{};
+ const yn=v=>v?'✅ '+t('configured'):'⚠️ '+t('notConfigured');
+ $('integrationsCards').innerHTML=[['Stripe'+(integ.stripeTestMode?' ('+t('testMode')+')':''),yn(integ.stripeConfigured)],
+  ['Resend email',yn(integ.resendConfigured)],['EMAIL_FROM',yn(integ.emailFromConfigured)],
+  ['Email queue',(d.emailQueue||[]).filter(e=>e.status==='queued').length+' queued / '+(d.emailQueue||[]).length+' recent']]
+  .map(x=>`<div class="card"><h3>${x[1]}</h3><p class="muted">${x[0]}</p></div>`).join('');
  $('analyticsCards').innerHTML=[['Bookings',a.totals.bookings||0],['Revenue',money(a.totals.revenue||0)],
   ['Cancelled',a.totals.cancelled||0],['Hotels',d.hotels.length],['Users',d.users.length]]
   .map(x=>`<div class="card"><h3>${x[1]}</h3><p class="muted">${x[0]}</p></div>`).join('');
@@ -416,8 +448,8 @@ function renderAdmin(){ const d=state.adminData; if(!d)return; const a=d.analyti
   d.rooms.map(r=>`<tr><td>${r.id}</td><td>${esc(r.hotel_name)}</td><td>${esc(r.name)}</td><td>${r.price}</td><td>${r.total_units}</td>
    <td><button onclick="editRoom(${r.id})">Edit</button> <button onclick="deleteRoom(${r.id})">Delete</button></td></tr>`).join('')+'</table>';
  $('adminBookings').innerHTML=d.bookings.length?d.bookings.map(b=>`<div class="card"><b>${esc(b.code)}</b> ${esc(b.hotel_name)} — ${esc(b.room_name)}
-  <br>${esc(b.guest_name)} (${esc(b.guest_email)}) · ${String(b.check_in).slice(0,10)}→${String(b.check_out).slice(0,10)} · ${money(b.total)}
-  <br><select onchange="setBookingStatus(${b.id},this.value)">${['confirmed','checked_in','checked_out','cancelled','no_show']
+  <br>${esc(b.guest_name)} (${esc(b.guest_email)}) · ${String(b.check_in).slice(0,10)}→${String(b.check_out).slice(0,10)} · ${money(b.total)}${b.payment_status?` · 💳 ${esc(b.payment_provider||'demo')}/${esc(b.payment_status)}`:''}${b.email_status?` · 📧 ${esc(b.email_status)}`:''}
+  <br><select onchange="setBookingStatus(${b.id},this.value)">${['pending_payment','confirmed','checked_in','checked_out','cancelled','no_show']
    .map(s=>`<option ${s===b.status?'selected':''}>${s}</option>`).join('')}</select></div>`).join(''):'<p class="muted">No bookings</p>';
  $('adminMessages').innerHTML=d.messages.map(m=>`<div class="card"><b>${esc(m.sender)}</b> · ${esc(m.hotel_name||'')} · ${String(m.created_at).slice(0,16).replace('T',' ')}<br>${esc(m.body)}</div>`).join('')||'<p class="muted">No messages</p>';
  $('adminReviews').innerHTML=d.reviews.map(r=>`<div class="card"><span class="stars">${stars(r.rating)}</span> ${esc(r.hotel_name)} — ${esc(r.author)}
@@ -517,13 +549,15 @@ document.addEventListener('DOMContentLoaded',async()=>{
   toast(t('reviewThanks')); $('reviewComment').value=''; openHotel(state.detail.id); };
  $('closeBooking').onclick=()=>$('bookingModal').classList.add('hidden');
  ['bookIn','bookOut','bookRooms','bookPromo'].forEach(id=>$(id).addEventListener('input',updatePrice));
+ document.querySelectorAll('input[name="payMethod"]').forEach(r=>r.onchange=applyPaymentUI);
  $('bookingForm').onsubmit=async e=>{ e.preventDefault();
-  if(!validCard()){ $('bookingResult').textContent='❌ '+t('invalidCard'); return; }
+  const method=payMethod();
+  if(method!=='stripe'&&!validCard()){ $('bookingResult').textContent='❌ '+t('invalidCard'); return; }
   const payload={roomId:state.bookRoom.id,checkIn:$('bookIn').value,checkOut:$('bookOut').value,
    guests:parseInt($('bookGuests').value,10)||1,rooms:parseInt($('bookRooms').value,10)||1,
    guestName:$('bookName').value,guestEmail:$('bookEmail').value,
    addons:[...document.querySelectorAll('.addonCheck:checked')].map(x=>x.value),promoCode:$('bookPromo').value,
-   company:$('bookCompany').value,giftCardCode:$('bookGiftCard').value.trim()};
+   company:$('bookCompany').value,giftCardCode:$('bookGiftCard').value.trim(),paymentMethod:method,origin:location.origin};
   // NOTE: card fields are intentionally never included in payload.
   try{ let booking,price;
    if(state.demo){ price=currentPrice(); if(!price) throw new Error('Invalid dates');
@@ -536,8 +570,12 @@ document.addEventListener('DOMContentLoaded',async()=>{
     const rows=JSON.parse(localStorage.getItem('lh_bookings')||'[]'); rows.unshift(booking);
     localStorage.setItem('lh_bookings',JSON.stringify(rows)); }
    else{ const d=await api('book',payload); booking=d.booking; price=d.price;
-    booking.hotel_name=state.detail.name; booking.city=state.detail.city; booking.room_name=state.bookRoom.name; }
-   $('bookingResult').innerHTML=`✅ ${t('booked')}: <b>${esc(booking.code)}</b> · ${t('total')} ${money(price.total)} · +${price.points} ${t('points')}`;
+    booking.hotel_name=state.detail.name; booking.city=state.detail.city; booking.room_name=state.bookRoom.name;
+    if(d.stripe&&d.stripe.checkoutUrl){ $('bookingResult').textContent='💳 '+t('redirectingStripe');
+     location.href=d.stripe.checkoutUrl; return; }
+    $('bookingResult').innerHTML=`✅ ${t('booked')}: <b>${esc(booking.code)}</b> · ${t('total')} ${money(price.total)} · +${price.points} ${t('points')}`+emailNote(d.email);
+    toast('✅ '+booking.code); return; }
+   $('bookingResult').innerHTML=`✅ ${t('booked')}: <b>${esc(booking.code)}</b> · ${t('total')} ${money(price.total)} · +${price.points} ${t('points')}`+emailNote(null);
    toast('✅ '+booking.code);
   }catch(err){ $('bookingResult').textContent='❌ '+err.message; } };
  $('findBookingsForm').onsubmit=e=>{ e.preventDefault(); loadMyBookings(); };
@@ -590,7 +628,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
    if(state.demo){ // offline preview of site control only
      state.adminData={hotels:state.hotels,rooms:state.hotels.flatMap(demoRooms),bookings:JSON.parse(localStorage.getItem('lh_bookings')||'[]'),
       reviews:[],messages:[],users:[],logs:[],giftCards:JSON.parse(localStorage.getItem('lh_gift_cards')||'[]'),
-      housekeeping:JSON.parse(localStorage.getItem('lh_housekeeping')||'null')||demoHousekeeping(),
+      housekeeping:JSON.parse(localStorage.getItem('lh_housekeeping')||'null')||demoHousekeeping(),integrations:state.integrations,emailQueue:[],
       analytics:{totals:{bookings:0,revenue:0,cancelled:0},byCity:[],byDay:[],byStatus:[],byHotel:[],occupancy:{},giftCards:{}}};
      $('adminBody').classList.remove('hidden'); renderAdmin(); } } };
  document.querySelectorAll('#adminTabs button').forEach(b=>b.onclick=()=>{
@@ -625,8 +663,20 @@ document.addEventListener('DOMContentLoaded',async()=>{
    $('replyBody').value=''; toast('✓ Reply sent'); loadAdmin(); }catch(err){ toast(err.message); } };
  $('refreshServerLog').onclick=async()=>{ try{ const d=await api('apiLogs',{});
    $('serverLogView').textContent=JSON.stringify(d.logs,null,2); }catch(err){ toast(err.message); } };
+ 
+async function handlePaymentReturn(){ const params=new URLSearchParams(location.search);
+ const payment=params.get('payment'); if(!payment) return;
+ const bookingCode=params.get('booking')||''; const sessionId=params.get('session_id')||'';
+ history.replaceState(null,'',location.pathname);
+ try{ const d=await api('stripeReturn',{result:payment,bookingCode,sessionId});
+  if(payment==='cancel') toast('⚠️ '+t('paymentCancelled'));
+  else if(d.paid) toast('✅ '+t('paymentSuccess')+(d.email&&d.email.sent?' 📧':''));
+  else toast('⚠️ '+t('paymentPending'));
+ }catch(e){ toast('❌ '+e.message); }
+ show('bookings'); }
  // boot: site content first (live admin control), then hotels
- try{ const d=await api('site'); state.site=mergeSite(d.site); state.demo=!!d.demo; }
+ try{ const d=await api('site'); state.site=mergeSite(d.site); state.demo=!!d.demo;
+  if(d.integrations) state.integrations=d.integrations; }
  catch(e){ state.demo=true; }
- applyI18n(); await loadHotels(); renderAccount();
+ applyI18n(); await loadHotels(); renderAccount(); handlePaymentReturn();
 });

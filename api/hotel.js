@@ -17,7 +17,7 @@ module.exports=async(req,res)=>{
     if(act==='weather'||act==='attractions'){ const seed=seedHotel(url,body);
       if(act==='attractions') return send(res,200,{ok:true,demo:true,city:seed.city,attractions:H.attractionsFor(seed.city)});
       return send(res,200,{ok:true,demo:true,hotel:seed.name,city:seed.city,weather:await H.fetchWeather(seed.lat,seed.lng)}); }
-    if(act==='site'||act==='status') return send(res,200,{ok:true,demo:true,site:H.mergeSite(null),message:'DATABASE_URL not set — demo mode'});
+    if(act==='site'||act==='status') return send(res,200,{ok:true,demo:true,site:H.mergeSite(null),integrations:H.integrationsStatus(),message:'DATABASE_URL not set — demo mode'});
     return send(res,503,{ok:false,demo:true,error:'Database not configured (demo mode)'}); }
   await H.ensureDb(db); const site=await H.getSite(db);
   const admin=H.isAdmin(req,body);
@@ -25,8 +25,8 @@ module.exports=async(req,res)=>{
   const q=(s,p)=>db.query(s,p);
   let out;
   switch(act){
-   case 'status': out={ok:true,demo:false,site}; break;
-   case 'site': out={ok:true,site}; break;
+   case 'status': out={ok:true,demo:false,site,integrations:H.integrationsStatus()}; break;
+   case 'site': out={ok:true,site,integrations:H.integrationsStatus()}; break;
    case 'updateSite': needAdmin(); { const merged=H.mergeSite(body.site||{});
      await q('INSERT INTO site_content(id,content,updated_at) VALUES(1,$1,now()) ON CONFLICT(id) DO UPDATE SET content=$1,updated_at=now()',[JSON.stringify(merged)]);
      out={ok:true,site:merged}; } break;
@@ -48,14 +48,14 @@ module.exports=async(req,res)=>{
    case 'availability': { const roomId=parseInt(body.roomId||url.searchParams.get('roomId'),10);
      const ci=body.checkIn||url.searchParams.get('checkIn'),co=body.checkOut||url.searchParams.get('checkOut');
      const room=(await q('SELECT * FROM rooms WHERE id=$1',[roomId])).rows[0]; if(!room) throw Object.assign(new Error('Room not found'),{status:404});
-     const booked=(await q(`SELECT COALESCE(SUM(rooms_count),0)::int AS n FROM bookings WHERE room_id=$1 AND status IN('confirmed','checked_in') AND check_in<$3 AND check_out>$2`,[roomId,ci,co])).rows[0].n;
+     const booked=(await q(`SELECT COALESCE(SUM(rooms_count),0)::int AS n FROM bookings WHERE room_id=$1 AND status IN('confirmed','checked_in','pending_payment') AND check_in<$3 AND check_out>$2`,[roomId,ci,co])).rows[0].n;
      const occupancy=room.total_units?booked/room.total_units:0;
      out={ok:true,available:Math.max(0,room.total_units-booked),totalUnits:room.total_units,occupancyRate:+occupancy.toFixed(2),
        price:H.priceBooking({roomPrice:Number(room.price),checkIn:ci,checkOut:co,rooms:body.rooms,addons:body.addons,promoCode:body.promoCode,site,occupancy})}; } break;
    case 'priceCalendar': { const roomId=parseInt(body.roomId||url.searchParams.get('roomId'),10);
      const room=(await q('SELECT * FROM rooms WHERE id=$1',[roomId])).rows[0]; if(!room) throw Object.assign(new Error('Room not found'),{status:404});
      const start=new Date(); start.setUTCDate(1);
-     const occRows=(await q(`SELECT check_in,check_out,rooms_count FROM bookings WHERE room_id=$1 AND status IN('confirmed','checked_in') AND check_out>$2`,[roomId,start.toISOString().slice(0,10)])).rows;
+     const occRows=(await q(`SELECT check_in,check_out,rooms_count FROM bookings WHERE room_id=$1 AND status IN('confirmed','checked_in','pending_payment') AND check_out>$2`,[roomId,start.toISOString().slice(0,10)])).rows;
      const days=[]; for(let i=0;i<42;i++){ const d=new Date(start); d.setUTCDate(start.getUTCDate()+i);
        const ds=d.toISOString().slice(0,10);
        const booked=occRows.filter(b=>String(b.check_in).slice(0,10)<=ds&&String(b.check_out).slice(0,10)>ds)
@@ -74,11 +74,12 @@ module.exports=async(req,res)=>{
    case 'me': { const u=await currentUser(db,req,body); if(!u) throw Object.assign(new Error('Not signed in'),{status:401});
      out={ok:true,user:{id:u.id,name:u.name,email:u.email,loyalty_points:u.loyalty_points},
        notifications:(await q('SELECT * FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 20',[u.id])).rows}; } break;
-   case 'book': { const room=(await q('SELECT r.*,h.name AS hotel_name FROM rooms r JOIN hotels h ON h.id=r.hotel_id WHERE r.id=$1',[parseInt(body.roomId,10)])).rows[0];
+   case 'book': { const room=(await q('SELECT r.*,h.name AS hotel_name,h.city AS hotel_city FROM rooms r JOIN hotels h ON h.id=r.hotel_id WHERE r.id=$1',[parseInt(body.roomId,10)])).rows[0];
      if(!room) throw Object.assign(new Error('Room not found'),{status:404});
      if(!body.guestName||!/.+@.+\..+/.test(body.guestEmail||'')) throw Object.assign(new Error('Guest name and valid email required'),{status:400});
-     // server recomputes price (dynamic + group + gift card); card is demo-only, never sent/stored
-     const booked=(await q(`SELECT COALESCE(SUM(rooms_count),0)::int AS n FROM bookings WHERE room_id=$1 AND status IN('confirmed','checked_in') AND check_in<$3 AND check_out>$2`,[room.id,body.checkIn,body.checkOut])).rows[0].n;
+     // server recomputes price (dynamic + group + gift card); demo card never sent/stored.
+     // Stripe: Checkout Session created server-side; booking stays pending_payment until verified return.
+     const booked=(await q(`SELECT COALESCE(SUM(rooms_count),0)::int AS n FROM bookings WHERE room_id=$1 AND status IN('confirmed','checked_in','pending_payment') AND check_in<$3 AND check_out>$2`,[room.id,body.checkIn,body.checkOut])).rows[0].n;
      const occupancy=room.total_units?booked/room.total_units:0;
      let gift=null;
      if(body.giftCardCode){ gift=(await q('SELECT * FROM gift_cards WHERE upper(code)=upper($1)',[String(body.giftCardCode).trim()])).rows[0];
@@ -86,16 +87,56 @@ module.exports=async(req,res)=>{
      const price=H.priceBooking({roomPrice:Number(room.price),checkIn:body.checkIn,checkOut:body.checkOut,rooms:body.rooms,addons:body.addons,promoCode:body.promoCode,site,occupancy,giftCardBalance:gift?Number(gift.balance):0});
      if(booked+price.rooms>room.total_units) throw Object.assign(new Error('No rooms available for those dates'),{status:409});
      if(price.isGroup&&body.company!==undefined&&String(body.company).length>120) throw Object.assign(new Error('Company name too long'),{status:400});
+     const integ=H.integrationsStatus();
+     const wantStripe=body.paymentMethod==='stripe';
+     const useStripe=wantStripe&&integ.stripeConfigured&&price.total>0;
      const user=await currentUser(db,req,body); const code='LH-'+crypto.randomBytes(4).toString('hex').toUpperCase();
-     const b=(await q(`INSERT INTO bookings(code,user_id,hotel_id,room_id,guest_name,guest_email,check_in,check_out,guests,rooms_count,addons,promo_code,subtotal,discount,tax,total,points_earned,company,is_group,gift_card_code,gift_amount,dynamic_multiplier)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING *`,
+     const b=(await q(`INSERT INTO bookings(code,user_id,hotel_id,room_id,guest_name,guest_email,check_in,check_out,guests,rooms_count,addons,promo_code,subtotal,discount,tax,total,points_earned,company,is_group,gift_card_code,gift_amount,dynamic_multiplier,status,payment_status,payment_provider,points_awarded)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING *`,
        [code,user?user.id:null,room.hotel_id,room.id,body.guestName,body.guestEmail,body.checkIn,body.checkOut,parseInt(body.guests,10)||1,price.rooms,JSON.stringify(price.addons),price.promo,price.subtotal,price.discount,price.tax,price.total,price.points,
-        price.isGroup?(String(body.company||'').slice(0,120)||null):null,price.isGroup,gift?gift.code:null,price.giftCardApplied,price.dynamic.avgMultiplier])).rows[0];
+        price.isGroup?(String(body.company||'').slice(0,120)||null):null,price.isGroup,gift?gift.code:null,price.giftCardApplied,price.dynamic.avgMultiplier,
+        useStripe?'pending_payment':'confirmed',useStripe?'pending':'demo_paid',useStripe?'stripe':'demo',!useStripe])).rows[0];
      if(gift&&price.giftCardApplied>0){ const upd=(await q(`UPDATE gift_cards SET balance=balance-$1,status=CASE WHEN balance-$1<=0 THEN 'redeemed' ELSE status END WHERE id=$2 AND balance>=$1 RETURNING balance`,[price.giftCardApplied,gift.id])).rows[0];
        if(!upd) throw Object.assign(new Error('Gift card balance changed, please retry'),{status:409}); }
-     if(user){ await q('UPDATE users SET loyalty_points=loyalty_points+$1 WHERE id=$2',[price.points,user.id]);
-       await q('INSERT INTO notifications(user_id,kind,body) VALUES($1,$2,$3)',[user.id,'booking',`Booking ${code} confirmed at ${room.hotel_name}. +${price.points} loyalty points.`]); }
-     out={ok:true,booking:b,price,demoPayment:true}; } break;
+     if(useStripe){
+       try{ const checkout=await H.createStripeCheckout({booking:b,hotelName:room.hotel_name,roomName:room.name,origin:body.origin});
+         const upd=(await q('UPDATE bookings SET stripe_session_id=$1 WHERE id=$2 RETURNING *',[checkout.sessionId,b.id])).rows[0];
+         out={ok:true,booking:upd,price,demoPayment:false,stripe:{configured:true,testMode:checkout.testMode,sessionId:checkout.sessionId,checkoutUrl:checkout.checkoutUrl},
+          email:{configured:integ.emailConfigured,queued:false,sent:false,note:'Confirmation email sends after Stripe payment completes.'}};
+       }catch(e){ await refundGift(db,b); await q("UPDATE bookings SET status='cancelled',payment_status='failed' WHERE id=$1",[b.id]); throw e; }
+     }else{
+       if(user){ await q('UPDATE users SET loyalty_points=loyalty_points+$1 WHERE id=$2',[price.points,user.id]);
+         await q('INSERT INTO notifications(user_id,kind,body) VALUES($1,$2,$3)',[user.id,'booking',`Booking ${code} confirmed at ${room.hotel_name}. +${price.points} loyalty points.`]); }
+       const email=await queueOrSendEmail(db,{booking:b,hotelName:room.hotel_name,roomName:room.name,city:room.hotel_city,siteName:site.siteName,
+         paymentNote:wantStripe&&!integ.stripeConfigured?'Stripe is not configured yet, so demo payment was used — no real money was taken.':'no real payment was taken (demo payment).'});
+       out={ok:true,booking:b,price,demoPayment:true,
+        stripe:wantStripe?{configured:false,note:'Stripe not configured (STRIPE_SECRET_KEY unset) — demo payment used.'}:{configured:integ.stripeConfigured},
+        email}; } } break;
+   case 'stripeReturn': { const code=String(body.bookingCode||url.searchParams.get('booking')||'').trim();
+     const result=String(body.result||url.searchParams.get('payment')||'');
+     const b=(await q(`SELECT b.*,h.name AS hotel_name,h.city AS hotel_city,r.name AS room_name FROM bookings b
+       JOIN hotels h ON h.id=b.hotel_id JOIN rooms r ON r.id=b.room_id WHERE b.code=$1`,[code])).rows[0];
+     if(!b) throw Object.assign(new Error('Booking not found'),{status:404});
+     if(result==='cancel'){
+       if(b.status==='pending_payment'){ await refundGift(db,b);
+         const upd=(await q("UPDATE bookings SET status='cancelled',payment_status='cancelled' WHERE id=$1 RETURNING *",[b.id])).rows[0];
+         out={ok:true,cancelled:true,booking:upd,note:'Stripe checkout cancelled — booking cancelled, no payment taken.'}; }
+       else out={ok:true,cancelled:false,booking:b,note:'Booking was not pending payment; nothing changed.'};
+       break; }
+     if(b.status==='confirmed'&&b.payment_status==='paid'){ out={ok:true,paid:true,alreadyConfirmed:true,booking:b}; break; }
+     const sessionId=body.sessionId||url.searchParams.get('session_id')||b.stripe_session_id;
+     const verified=await H.verifyStripeSession(sessionId);
+     if(!verified.configured) throw Object.assign(new Error(verified.note),{status:503});
+     if(verified.bookingCode&&verified.bookingCode!==b.code) throw Object.assign(new Error('Stripe session does not match this booking'),{status:400});
+     if(!verified.paid){ out={ok:true,paid:false,booking:b,stripe:verified,note:'Stripe payment not completed yet.'}; break; }
+     if(verified.amountTotal!=null&&verified.amountTotal!==Math.round(Number(b.total)*100))
+       throw Object.assign(new Error('Stripe amount does not match booking total'),{status:400});
+     const upd=(await q("UPDATE bookings SET status='confirmed',payment_status='paid',stripe_session_id=$1,points_awarded=true WHERE id=$2 RETURNING *",[verified.sessionId,b.id])).rows[0];
+     if(b.user_id&&!b.points_awarded&&b.points_earned){ await q('UPDATE users SET loyalty_points=loyalty_points+$1 WHERE id=$2',[b.points_earned,b.user_id]);
+       await q('INSERT INTO notifications(user_id,kind,body) VALUES($1,$2,$3)',[b.user_id,'booking',`Booking ${b.code} confirmed at ${b.hotel_name}. +${b.points_earned} loyalty points.`]); }
+     const email=await queueOrSendEmail(db,{booking:upd,hotelName:b.hotel_name,roomName:b.room_name,city:b.hotel_city,siteName:site.siteName,
+       paymentNote:verified.testMode?'Stripe TEST payment completed — no real money was taken.':'Stripe payment completed.'});
+     out={ok:true,paid:true,testMode:verified.testMode,booking:upd,email}; } break;
    case 'myBookings': { const user=await currentUser(db,req,body);
      const email=body.email||(user&&user.email); if(!email&&!user) throw Object.assign(new Error('Sign in or give booking email'),{status:400});
      out={ok:true,bookings:(await q(`SELECT b.*,h.name AS hotel_name,h.city,r.name AS room_name FROM bookings b JOIN hotels h ON h.id=b.hotel_id JOIN rooms r ON r.id=b.room_id
@@ -107,7 +148,8 @@ module.exports=async(req,res)=>{
        throw Object.assign(new Error('Not your booking'),{status:403});
      if(b.status==='cancelled') throw Object.assign(new Error('Already cancelled'),{status:409});
      await q("UPDATE bookings SET status='cancelled' WHERE id=$1",[b.id]);
-     if(b.user_id&&b.points_earned) await q('UPDATE users SET loyalty_points=GREATEST(0,loyalty_points-$1) WHERE id=$2',[b.points_earned,b.user_id]);
+     await refundGift(db,b);
+     if(b.user_id&&b.points_earned&&b.points_awarded) await q('UPDATE users SET loyalty_points=GREATEST(0,loyalty_points-$1) WHERE id=$2',[b.points_earned,b.user_id]);
      out={ok:true,cancelled:b.code}; } break;
    case 'review': { const rating=parseInt(body.rating,10);
      if(!(rating>=1&&rating<=5)||!body.comment) throw Object.assign(new Error('Rating 1-5 and comment required'),{status:400});
@@ -134,7 +176,7 @@ module.exports=async(req,res)=>{
      if(!card) throw Object.assign(new Error('Gift card not found'),{status:404});
      out={ok:true,giftCard:card}; } break;
    // ---- admin ----
-   case 'adminCheck': needAdmin(); out={ok:true,admin:true}; break;
+   case 'adminCheck': needAdmin(); out={ok:true,admin:true,integrations:H.integrationsStatus()}; break;
    case 'adminData': needAdmin(); out={ok:true,
      hotels:(await q('SELECT * FROM hotels ORDER BY id')).rows,
      rooms:(await q('SELECT r.*,h.name AS hotel_name FROM rooms r JOIN hotels h ON h.id=r.hotel_id ORDER BY r.hotel_id,r.price')).rows,
@@ -144,7 +186,8 @@ module.exports=async(req,res)=>{
      users:(await q('SELECT id,name,email,loyalty_points,created_at FROM users ORDER BY id')).rows,
      logs:(await q('SELECT * FROM api_logs ORDER BY created_at DESC LIMIT 100')).rows,
      giftCards:(await q('SELECT code,amount,balance,status,buyer_email,recipient,created_at FROM gift_cards ORDER BY created_at DESC LIMIT 100')).rows,
-     housekeeping:await housekeeping(db),
+     housekeeping:await housekeeping(db),integrations:H.integrationsStatus(),
+     emailQueue:(await q('SELECT id,booking_code,to_email,subject,status,detail,provider_id,created_at,sent_at FROM email_queue ORDER BY created_at DESC LIMIT 50')).rows,
      analytics:await analytics(db),site}; break;
    case 'saveHotel': needAdmin(); { const h=body.hotel||{};
      if(h.id) out={ok:true,hotel:(await q('UPDATE hotels SET name=$1,city=$2,country=$3,stars=$4,lat=$5,lng=$6,base_price=$7,amenities=$8,image=$9,description=$10,active=$11 WHERE id=$12 RETURNING *',
@@ -158,7 +201,7 @@ module.exports=async(req,res)=>{
      else out={ok:true,room:(await q('INSERT INTO rooms(hotel_id,name,price,capacity,size_m2,image,total_units) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',
        [r.hotel_id,r.name,parseFloat(r.price)||0,parseInt(r.capacity,10)||2,parseInt(r.size_m2,10)||30,r.image||'',parseInt(r.total_units,10)||10])).rows[0]}; } break;
    case 'deleteRoom': needAdmin(); await q('DELETE FROM rooms WHERE id=$1',[parseInt(body.id,10)]); out={ok:true}; break;
-   case 'setBookingStatus': needAdmin(); { const allowed=['confirmed','checked_in','checked_out','cancelled','no_show'];
+   case 'setBookingStatus': needAdmin(); { const allowed=['pending_payment','confirmed','checked_in','checked_out','cancelled','no_show'];
      if(!allowed.includes(body.status)) throw Object.assign(new Error('Bad status'),{status:400});
      out={ok:true,booking:(await q('UPDATE bookings SET status=$1 WHERE id=$2 RETURNING *',[body.status,parseInt(body.id,10)])).rows[0]}; } break;
    case 'moderateReview': needAdmin();
@@ -182,6 +225,17 @@ module.exports=async(req,res)=>{
  }catch(e){ status=e.status||500; await H.logApi(db,req.method,url.pathname,act,status,e.message);
   return send(res,status,{ok:false,error:e.message}); }
 };
+
+async function refundGift(db,b){ if(!b||!b.gift_card_code||!(Number(b.gift_amount)>0)||b.gift_refunded) return;
+ await db.query(`UPDATE gift_cards SET balance=balance+$1,status='active' WHERE upper(code)=upper($2)`,[b.gift_amount,b.gift_card_code]);
+ await db.query('UPDATE bookings SET gift_refunded=true WHERE id=$1',[b.id]); }
+async function queueOrSendEmail(db,opts){ const email=await H.sendBookingEmail(opts);
+ const status=email.sent?'sent':'queued';
+ try{ await db.query(`INSERT INTO email_queue(booking_code,to_email,subject,status,detail,provider_id,sent_at)
+   VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $4='sent' THEN now() ELSE NULL END)`,
+  [(opts.booking||{}).code,(opts.booking||{}).guest_email,email.subject,status,email.note,email.providerId||null]);
+  await db.query('UPDATE bookings SET email_status=$1 WHERE code=$2',[status,(opts.booking||{}).code]); }catch(e){}
+ return email; }
 async function makeSession(db,user){ const token=crypto.randomBytes(32).toString('hex');
  await db.query("INSERT INTO sessions(user_id,token_hash,expires_at) VALUES($1,$2,now()+interval '30 days')",[user.id,H.sha256(token)]);
  return {token}; }
@@ -201,7 +255,7 @@ async function analytics(db){
   COALESCE(SUM(b.rooms_count*GREATEST(0,LEAST(b.check_out,CURRENT_DATE+30)-GREATEST(b.check_in,CURRENT_DATE))),0)::int AS booked_room_nights,
   (SELECT COALESCE(SUM(total_units),0)::int*30 FROM rooms WHERE active) AS capacity_room_nights,
   COALESCE(SUM(b.total) FILTER(WHERE b.status<>'cancelled'),0)::float AS revenue
-  FROM bookings b WHERE b.status IN('confirmed','checked_in') AND b.check_out>CURRENT_DATE AND b.check_in<CURRENT_DATE+30`)).rows[0];
+  FROM bookings b WHERE b.status IN('confirmed','checked_in','pending_payment') AND b.check_out>CURRENT_DATE AND b.check_in<CURRENT_DATE+30`)).rows[0];
  const occupancyRate=occ.capacity_room_nights?+(occ.booked_room_nights/occ.capacity_room_nights).toFixed(3):0;
  const adr=occ.booked_room_nights?+(occ.revenue/occ.booked_room_nights).toFixed(2):0;
  const revpar=+(adr*occupancyRate).toFixed(2);
