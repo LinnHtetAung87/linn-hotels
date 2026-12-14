@@ -173,6 +173,10 @@ async function ensureDb(db){
  await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS points_awarded BOOLEAN DEFAULT false`);
  await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS gift_refunded BOOLEAN DEFAULT false`);
  await db.query(`CREATE TABLE IF NOT EXISTS email_queue(id SERIAL PRIMARY KEY,booking_code TEXT,to_email TEXT,subject TEXT,status TEXT,detail TEXT,provider_id TEXT,created_at TIMESTAMPTZ DEFAULT now(),sent_at TIMESTAMPTZ)`);
+ await db.query(`ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS body_text TEXT`);
+ await db.query(`ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS body_html TEXT`);
+ await db.query(`ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS attempts INT DEFAULT 0`);
+ await db.query(`ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ`);
  await db.query(`CREATE TABLE IF NOT EXISTS site_content(id INT PRIMARY KEY,content JSONB,updated_at TIMESTAMPTZ DEFAULT now())`);
  const c=await db.query('SELECT count(*)::int AS n FROM hotels');
  if(c.rows[0].n===0){
@@ -198,15 +202,17 @@ function integrationsStatus(env){ env=env||process.env;
  const resendKey=String(env.RESEND_API_KEY||'').trim();
  const emailFrom=String(env.EMAIL_FROM||'').trim();
  return {stripeConfigured:!!stripeKey,stripeTestMode:stripeKey.startsWith('sk_test_'),
+  stripeWebhookConfigured:!!String(env.STRIPE_WEBHOOK_SECRET||'').trim(),
   resendConfigured:!!resendKey,emailFromConfigured:!!emailFrom,
   emailConfigured:!!(resendKey&&emailFrom)}; }
 function safeOrigin(origin){ try{ const u=new URL(String(origin||''));
   if(u.protocol==='https:'||u.hostname==='localhost'||u.hostname==='127.0.0.1') return u.origin; }catch(e){}
  return 'https://linn-hotels.vercel.app'; }
 function stripSecrets(text,env){ let out=String(text||'');
- for(const k of ['STRIPE_SECRET_KEY','RESEND_API_KEY']){ const v=String((env||process.env)[k]||'').trim();
+ for(const k of ['STRIPE_SECRET_KEY','RESEND_API_KEY','STRIPE_WEBHOOK_SECRET']){ const v=String((env||process.env)[k]||'').trim();
   if(v) out=out.split(v).join('[redacted]'); }
- return out.replace(/sk_(test|live)_[A-Za-z0-9]+/g,'[redacted]').replace(/re_[A-Za-z0-9_]+/g,'[redacted]'); }
+ return out.replace(/sk_(test|live)_[A-Za-z0-9]+/g,'[redacted]').replace(/re_[A-Za-z0-9_]+/g,'[redacted]')
+  .replace(/whsec_[A-Za-z0-9]+/g,'[redacted]'); }
 function escHtml(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 async function createStripeCheckout(opts){ opts=opts||{}; const env=opts.env||process.env;
  const key=String(env.STRIPE_SECRET_KEY||'').trim();
@@ -253,6 +259,96 @@ async function verifyStripeSession(sessionId,opts){ opts=opts||{}; const env=opt
  return {configured:true,testMode:key.startsWith('sk_test_'),sessionId:j.id,
   paid:j.payment_status==='paid',paymentStatus:j.payment_status||null,status:j.status||null,
   amountTotal:j.amount_total,currency:j.currency,bookingCode:(j.metadata&&j.metadata.booking_code)||j.client_reference_id||null}; }
+function verifyStripeWebhook(rawBody,signatureHeader,opts){ opts=opts||{}; const env=opts.env||process.env;
+ const secret=String(env.STRIPE_WEBHOOK_SECRET||'').trim();
+ if(!secret) return {configured:false,ok:false,note:'Stripe webhook not configured (STRIPE_WEBHOOK_SECRET unset).'};
+ const fail=(msg)=>{ throw Object.assign(new Error(msg),{status:400}); };
+ let t=null; const sigs=[];
+ for(const part of String(signatureHeader||'').split(',')){ const i=part.indexOf('='); if(i<0) continue;
+  const k=part.slice(0,i).trim(),v=part.slice(i+1).trim();
+  if(k==='t') t=v; else if(k==='v1'&&v) sigs.push(v); }
+ if(!t||!sigs.length) fail('Invalid Stripe webhook signature header');
+ const ts=Number(t); if(!Number.isFinite(ts)) fail('Invalid Stripe webhook timestamp');
+ const tolerance=opts.toleranceSec==null?300:Number(opts.toleranceSec);
+ const now=opts.nowSec==null?Math.floor(Date.now()/1000):Number(opts.nowSec);
+ if(tolerance>0&&Math.abs(now-ts)>tolerance) fail('Stripe webhook timestamp outside tolerance');
+ const payload=Buffer.isBuffer(rawBody)?Buffer.concat([Buffer.from(t+'.','utf8'),rawBody])
+  :Buffer.from(t+'.'+String(rawBody==null?'':rawBody),'utf8');
+ const expected=crypto.createHmac('sha256',secret).update(payload).digest();
+ const ok=sigs.some(sig=>{ const given=Buffer.from(sig,'hex');
+  return given.length===expected.length&&crypto.timingSafeEqual(given,expected); });
+ if(!ok) fail('Stripe webhook signature verification failed');
+ let event; try{ event=JSON.parse(Buffer.isBuffer(rawBody)?rawBody.toString('utf8'):String(rawBody||'')); }
+ catch(e){ fail('Invalid Stripe webhook JSON'); }
+ return {configured:true,ok:true,event}; }
+async function readRawBody(req,limit){ limit=limit||1024*1024;
+ const tooLarge=()=>Object.assign(new Error('Body too large'),{status:413});
+ if(Buffer.isBuffer(req.body)){ if(req.body.length>limit) throw tooLarge(); return req.body; }
+ if(typeof req.body==='string'){ const b=Buffer.from(req.body,'utf8'); if(b.length>limit) throw tooLarge(); return b; }
+ if(req.body&&typeof req.body==='object'&&Object.keys(req.body).length)
+  throw Object.assign(new Error('Raw body unavailable (body already parsed) — cannot verify webhook signature'),{status:400});
+ if(!req||typeof req[Symbol.asyncIterator]!=='function')
+  throw Object.assign(new Error('Raw body unavailable — cannot verify webhook signature'),{status:400});
+ const chunks=[]; let total=0;
+ for await(const chunk of req){ const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(String(chunk));
+  total+=b.length; if(total>limit) throw tooLarge(); chunks.push(b); }
+ return Buffer.concat(chunks); }
+async function sendEmail(opts){ opts=opts||{}; const env=opts.env||process.env;
+ const key=String(env.RESEND_API_KEY||'').trim(); const from=String(env.EMAIL_FROM||'').trim();
+ if(!key||!from) return {configured:false,queued:true,sent:false,
+  note:'queued — no mail provider configured (set RESEND_API_KEY + EMAIL_FROM)'};
+ if(!/.+@.+\..+/.test(opts.to||'')) return {configured:true,queued:true,sent:false,note:'queued — recipient email invalid'};
+ try{ const fetchImpl=opts.fetchImpl||fetch;
+  const r=await fetchImpl('https://api.resend.com/emails',{method:'POST',
+   headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+   body:JSON.stringify({from,to:[opts.to],subject:opts.subject,html:opts.html||undefined,text:opts.text||undefined}),
+   signal:AbortSignal.timeout(15000)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) return {configured:true,queued:true,sent:false,
+   note:'queued — Resend send failed: '+stripSecrets(j.message||j.name||('HTTP '+r.status),env)};
+  return {configured:true,queued:false,sent:true,providerId:j.id||null,note:'Confirmation email sent via Resend.'};
+ }catch(e){ return {configured:true,queued:true,sent:false,
+  note:'queued — Resend unreachable: '+stripSecrets(e.message,env)}; } }
+const EMAIL_RETRY_DEFAULT=20,EMAIL_RETRY_MAX=50;
+function emailRetryLimit(v){ const n=parseInt(v,10);
+ return Number.isFinite(n)&&n>0?Math.min(EMAIL_RETRY_MAX,n):EMAIL_RETRY_DEFAULT; }
+/* Admin retry of queued confirmation emails. Claims a capped batch
+   (queued -> sending, stale sending rows reclaimable after 10 min) so two
+   admins cannot double-send; success -> sent + provider_id/sent_at, failure
+   -> back to queued with the provider note in detail. Unconfigured Resend
+   is a no-op: rows are left untouched. */
+async function retryEmailQueue(db,opts){ opts=opts||{}; const env=opts.env||process.env;
+ const limit=emailRetryLimit(opts.limit);
+ if(!integrationsStatus(env).emailConfigured) return {configured:false,attempted:0,sent:0,failed:0,skipped:0,limit,results:[],
+  note:'Email not configured (RESEND_API_KEY + EMAIL_FROM unset) — queued rows left untouched.'};
+ const claimed=(await db.query(`UPDATE email_queue SET status='sending',attempts=COALESCE(attempts,0)+1,last_attempt_at=now()
+  WHERE id IN (SELECT id FROM email_queue WHERE status='queued'
+   OR (status='sending' AND last_attempt_at<now()-interval '10 minutes')
+   ORDER BY created_at ASC,id ASC LIMIT $1) RETURNING *`,[limit])).rows;
+ let sent=0,failed=0,skipped=0; const results=[];
+ for(const row of claimed){
+  let subject=row.subject,text=row.body_text,html=row.body_html;
+  if(!text&&!html){ // legacy rows queued before body storage: rebuild from the booking
+   const b=(await db.query(`SELECT b.*,h.name AS hotel_name,h.city AS hotel_city,r.name AS room_name
+     FROM bookings b JOIN hotels h ON h.id=b.hotel_id JOIN rooms r ON r.id=b.room_id WHERE b.code=$1`,[row.booking_code])).rows[0];
+   if(b){ const site=await getSite(db);
+    const c=bookingEmailContent({booking:b,hotelName:b.hotel_name,roomName:b.room_name,city:b.hotel_city,siteName:site.siteName,
+     paymentNote:b.payment_status==='paid'?'Stripe payment completed.':'no real payment was taken (demo payment).'});
+    subject=subject||c.subject; text=c.text; html=c.html; } }
+  if(!text&&!html){ skipped++;
+   await db.query(`UPDATE email_queue SET status='queued',detail=$1 WHERE id=$2`,
+    ['queued — no stored body and booking not found; cannot resend',row.id]);
+   results.push({id:row.id,to:row.to_email,status:'queued',note:'skipped — no stored body and booking not found'}); continue; }
+  const r=await sendEmail({env,fetchImpl:opts.fetchImpl,to:row.to_email,subject,text,html});
+  if(r.sent){ sent++;
+   await db.query(`UPDATE email_queue SET status='sent',detail=$1,provider_id=$2,sent_at=now() WHERE id=$3`,
+    [r.note,r.providerId||null,row.id]);
+   if(row.booking_code) await db.query(`UPDATE bookings SET email_status='sent' WHERE code=$1`,[row.booking_code]);
+   results.push({id:row.id,to:row.to_email,status:'sent',providerId:r.providerId||null});
+  }else{ failed++;
+   await db.query(`UPDATE email_queue SET status='queued',detail=$1 WHERE id=$2`,[r.note,row.id]);
+   results.push({id:row.id,to:row.to_email,status:'queued',note:r.note}); } }
+ return {configured:true,attempted:claimed.length,sent,failed,skipped,limit,results}; }
 function bookingEmailContent(opts){ const b=opts.booking||{}; const siteName=opts.siteName||'Linn Hotels';
  const subject=siteName+' booking confirmed — '+(b.code||'');
  const lines=[`Hello ${b.guest_name||'guest'},`,'',
@@ -289,4 +385,5 @@ async function sendBookingEmail(opts){ opts=opts||{}; const env=opts.env||proces
 module.exports={getPool,ensureDb,getSite,mergeSite,DEFAULT_SITE,HOTELS,ROOM_TYPES,IMG,ADDONS,priceBooking,nightsBetween,
  hashPassword,verifyPassword,sha256,isAdmin,timingSafeEq,logApi,redact,
  ATTRACTIONS,attractionsFor,fetchWeather,dynamicFactor,nightlyPrices,GROUP_MIN_ROOMS,GROUP_DISCOUNT_PERCENT,
- integrationsStatus,createStripeCheckout,verifyStripeSession,sendBookingEmail,bookingEmailContent,safeOrigin,stripSecrets};
+ integrationsStatus,createStripeCheckout,verifyStripeSession,verifyStripeWebhook,readRawBody,
+ sendEmail,sendBookingEmail,bookingEmailContent,retryEmailQueue,emailRetryLimit,safeOrigin,stripSecrets};

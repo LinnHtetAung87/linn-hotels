@@ -218,6 +218,9 @@ module.exports=async(req,res)=>{
        ON CONFLICT(room_id,unit_no) DO UPDATE SET status=$3,updated_by='admin',updated_at=now() RETURNING *`,
        [parseInt(body.roomId,10),parseInt(body.unitNo,10),body.status])).rows[0]}; } break;
    case 'apiLogs': needAdmin(); out={ok:true,logs:(await q('SELECT * FROM api_logs ORDER BY created_at DESC LIMIT 200')).rows}; break;
+   case 'retry_email_queue':
+   case 'retryEmailQueue': needAdmin();
+     out={ok:true,...await H.retryEmailQueue(db,{limit:body.limit})}; break;
    default: throw Object.assign(new Error('Unknown action: '+act),{status:400});
   }
   await H.logApi(db,req.method,url.pathname,act,200,JSON.stringify(H.redact(body)).slice(0,300));
@@ -231,9 +234,10 @@ async function refundGift(db,b){ if(!b||!b.gift_card_code||!(Number(b.gift_amoun
  await db.query('UPDATE bookings SET gift_refunded=true WHERE id=$1',[b.id]); }
 async function queueOrSendEmail(db,opts){ const email=await H.sendBookingEmail(opts);
  const status=email.sent?'sent':'queued';
- try{ await db.query(`INSERT INTO email_queue(booking_code,to_email,subject,status,detail,provider_id,sent_at)
-   VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $4='sent' THEN now() ELSE NULL END)`,
-  [(opts.booking||{}).code,(opts.booking||{}).guest_email,email.subject,status,email.note,email.providerId||null]);
+ const content=H.bookingEmailContent(opts); // stored so retry_email_queue can resend verbatim
+ try{ await db.query(`INSERT INTO email_queue(booking_code,to_email,subject,status,detail,provider_id,sent_at,body_text,body_html)
+   VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $4='sent' THEN now() ELSE NULL END,$7,$8)`,
+  [(opts.booking||{}).code,(opts.booking||{}).guest_email,email.subject,status,email.note,email.providerId||null,content.text,content.html]);
   await db.query('UPDATE bookings SET email_status=$1 WHERE code=$2',[status,(opts.booking||{}).code]); }catch(e){}
  return email; }
 async function makeSession(db,user){ const token=crypto.randomBytes(32).toString('hex');
@@ -287,3 +291,4 @@ async function housekeeping(db){ await ensureRoomStatus(db);
  units.forEach(u=>{ if(summary[u.status]!=null) summary[u.status]++; });
  return {units,summary}; }
 module.exports.analytics=analytics; module.exports.housekeeping=housekeeping; module.exports.currentUser=currentUser;
+module.exports.queueOrSendEmail=queueOrSendEmail; // shared with api/stripe-webhook.js
