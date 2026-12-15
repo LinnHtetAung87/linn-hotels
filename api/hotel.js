@@ -91,11 +91,12 @@ module.exports=async(req,res)=>{
      const wantStripe=body.paymentMethod==='stripe';
      const useStripe=wantStripe&&integ.stripeConfigured&&price.total>0;
      const user=await currentUser(db,req,body); const code='LH-'+crypto.randomBytes(4).toString('hex').toUpperCase();
-     const b=(await q(`INSERT INTO bookings(code,user_id,hotel_id,room_id,guest_name,guest_email,check_in,check_out,guests,rooms_count,addons,promo_code,subtotal,discount,tax,total,points_earned,company,is_group,gift_card_code,gift_amount,dynamic_multiplier,status,payment_status,payment_provider,points_awarded)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING *`,
+     const b=(await q(`INSERT INTO bookings(code,user_id,hotel_id,room_id,guest_name,guest_email,check_in,check_out,guests,rooms_count,addons,promo_code,subtotal,discount,tax,total,points_earned,company,is_group,gift_card_code,gift_amount,dynamic_multiplier,status,payment_status,payment_provider,points_awarded,special_requests,arrival_time)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING *`,
        [code,user?user.id:null,room.hotel_id,room.id,body.guestName,body.guestEmail,body.checkIn,body.checkOut,parseInt(body.guests,10)||1,price.rooms,JSON.stringify(price.addons),price.promo,price.subtotal,price.discount,price.tax,price.total,price.points,
         price.isGroup?(String(body.company||'').slice(0,120)||null):null,price.isGroup,gift?gift.code:null,price.giftCardApplied,price.dynamic.avgMultiplier,
-        useStripe?'pending_payment':'confirmed',useStripe?'pending':'demo_paid',useStripe?'stripe':'demo',!useStripe])).rows[0];
+        useStripe?'pending_payment':'confirmed',useStripe?'pending':'demo_paid',useStripe?'stripe':'demo',!useStripe,
+        String(body.specialRequests||'').slice(0,500)||null,H.cleanArrivalTime(body.arrivalTime)])).rows[0];
      if(gift&&price.giftCardApplied>0){ const upd=(await q(`UPDATE gift_cards SET balance=balance-$1,status=CASE WHEN balance-$1<=0 THEN 'redeemed' ELSE status END WHERE id=$2 AND balance>=$1 RETURNING balance`,[price.giftCardApplied,gift.id])).rows[0];
        if(!upd) throw Object.assign(new Error('Gift card balance changed, please retry'),{status:409}); }
      if(useStripe){
@@ -188,7 +189,7 @@ module.exports=async(req,res)=>{
      giftCards:(await q('SELECT code,amount,balance,status,buyer_email,recipient,created_at FROM gift_cards ORDER BY created_at DESC LIMIT 100')).rows,
      housekeeping:await housekeeping(db),integrations:H.integrationsStatus(),
      emailQueue:(await q('SELECT id,booking_code,to_email,subject,status,detail,provider_id,created_at,sent_at FROM email_queue ORDER BY created_at DESC LIMIT 50')).rows,
-     analytics:await analytics(db),site}; break;
+     analytics:await analytics(db),arrivals:await H.arrivalsBoard(db),site}; break;
    case 'saveHotel': needAdmin(); { const h=body.hotel||{};
      if(h.id) out={ok:true,hotel:(await q('UPDATE hotels SET name=$1,city=$2,country=$3,stars=$4,lat=$5,lng=$6,base_price=$7,amenities=$8,image=$9,description=$10,active=$11 WHERE id=$12 RETURNING *',
        [h.name,h.city,h.country,parseInt(h.stars,10)||4,parseFloat(h.lat)||0,parseFloat(h.lng)||0,parseFloat(h.base_price)||0,h.amenities||'',h.image||'',h.description||'',h.active!==false,h.id])).rows[0]};
@@ -221,6 +222,37 @@ module.exports=async(req,res)=>{
    case 'retry_email_queue':
    case 'retryEmailQueue': needAdmin();
      out={ok:true,...await H.retryEmailQueue(db,{limit:body.limit})}; break;
+   case 'onlineCheckin': { const user=await currentUser(db,req,body);
+     const r=await H.onlineCheckin(db,{code:body.code,
+       email:body.email||(user&&user.email),admin});
+     out={ok:true,booking:r.booking,alreadyCheckedIn:r.alreadyCheckedIn,
+       note:'Online check-in complete (demo) — show your booking code at reception.'}; } break;
+   case 'redeemLoyalty': { const user=await currentUser(db,req,body);
+     if(!user) throw Object.assign(new Error('Sign in to redeem loyalty points'),{status:401});
+     out={ok:true,...await H.redeemLoyalty(db,user,body.points)}; } break;
+   case 'cheapestDates': { const roomId=parseInt(body.roomId||url.searchParams.get('roomId'),10);
+     const hotelId=parseInt(body.hotelId||url.searchParams.get('hotelId'),10);
+     let room=null;
+     if(roomId) room=(await q('SELECT * FROM rooms WHERE id=$1',[roomId])).rows[0];
+     else if(hotelId) room=(await q('SELECT * FROM rooms WHERE hotel_id=$1 AND active ORDER BY price LIMIT 1',[hotelId])).rows[0];
+     if(!room) throw Object.assign(new Error('Room not found (give roomId or hotelId)'),{status:404});
+     const nights=Math.min(90,Math.max(1,parseInt(body.nights||url.searchParams.get('nights'),10)||2));
+     const from=body.from||url.searchParams.get('from')||new Date().toISOString().slice(0,10);
+     const occRows=(await q(`SELECT check_in,check_out,rooms_count FROM bookings
+       WHERE room_id=$1 AND status IN('confirmed','checked_in','pending_payment') AND check_out>$2`,
+       [room.id,from])).rows;
+     const occupancyByDate={};
+     for(const b of occRows){ let d=String(b.check_in).slice(0,10); const end=String(b.check_out).slice(0,10);
+       let guard=0;
+       while(d<end&&guard++<365){ occupancyByDate[d]=(occupancyByDate[d]||0)+
+         (room.total_units?b.rooms_count/room.total_units:0);
+         d=new Date(Date.parse(d+'T12:00:00Z')+864e5).toISOString().slice(0,10); } }
+     out={ok:true,roomId:room.id,roomName:room.name,nights,demo:true,
+       dates:H.cheapestDates({roomPrice:Number(room.price),nights,from,site,occupancyByDate,
+         windowDays:body.windowDays,limit:body.limit}),
+       note:'Demo dynamic prices incl. tax, 1 room, no add-ons/promo.'}; } break;
+   case 'arrivals': needAdmin();
+     out={ok:true,...await H.arrivalsBoard(db,body.date||url.searchParams.get('date'))}; break;
    default: throw Object.assign(new Error('Unknown action: '+act),{status:400});
   }
   await H.logApi(db,req.method,url.pathname,act,200,JSON.stringify(H.redact(body)).slice(0,300));

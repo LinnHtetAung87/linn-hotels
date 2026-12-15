@@ -33,7 +33,12 @@ en:{navHotels:'Hotels',navBookings:'My bookings',navWishlist:'Wishlist',navCompa
  redirectingStripe:'Redirecting to Stripe test checkout…',paymentSuccess:'Stripe test payment successful — booking confirmed!',
  paymentCancelled:'Stripe checkout cancelled — booking cancelled, no payment taken.',
  paymentPending:'Payment not completed yet.',emailSent:'Confirmation email sent.',emailQueued:'Confirmation email queued (mail provider not configured yet).',
- integrations:'Integrations',configured:'Configured',notConfigured:'Not configured',testMode:'test mode'},
+ integrations:'Integrations',configured:'Configured',notConfigured:'Not configured',testMode:'test mode',
+ specialRequests:'Special requests (optional)',specialRequestsPh:'High floor, quiet room, cot…',
+ arrivalTime:'Arrival time',onlineCheckin:'Online check-in',checkedIn:'Checked in ✓',
+ redeemPoints:'Redeem 1000 points → £10 gift card (demo)',redeemHint:'Loyalty: 1000 points = £10 demo gift card.',
+ cheapestDates:'Cheapest dates',cheapestHint:'Cheapest start dates for your stay length (dynamic pricing, incl. tax).',
+ arrivalsToday:'Arrivals / departures today',arrivals:'Arrivals',departures:'Departures',inHouse:'In house'},
 my:{navHotels:'ဟိုတယ်များ',navBookings:'ကျွန်ုပ်၏ ဘွတ်ကင်များ',navWishlist:'စိတ်ကြိုက်စာရင်း',navCompare:'နှိုင်းယှဉ်',navAccount:'အကောင့်',navAdmin:'အက်ဒမင်',
  city:'မြို့ / ဟိုတယ်',checkIn:'ဝင်ရောက်ရက်',checkOut:'ထွက်ခွာရက်',guests:'ဧည့်သည်',search:'ရှာဖွေ',featured:'အထူးဟိုတယ်များ',
  filters:'စစ်ထုတ်ရန်',minStars:'အနည်းဆုံး ကြယ်',maxPrice:'အများဆုံးဈေး/ည (GBP)',sortBy:'အစီအစဉ်',clear:'ရှင်းလင်း',
@@ -65,7 +70,12 @@ my:{navHotels:'ဟိုတယ်များ',navBookings:'ကျွန်ု�
  redirectingStripe:'Stripe test checkout သို့ သွားနေသည်…',paymentSuccess:'Stripe test payment အောင်မြင်ပြီး — ဘွတ်ကင် အတည်ပြုပြီး!',
  paymentCancelled:'Stripe checkout ပယ်ဖျက်ပြီး — ဘွတ်ကင် ပယ်ဖျက်ပြီး၊ ငွေမယူပါ။',
  paymentPending:'ငွေပေးချေမှု မပြီးသေးပါ။',emailSent:'အတည်ပြု email ပို့ပြီးပြီ။',emailQueued:'အတည်ပြု email queue ထဲမှာပါ (mail provider မချိတ်ရသေး)။',
- integrations:'Integrations',configured:'ချိတ်ပြီး',notConfigured:'မချိတ်ရသေး',testMode:'test mode'}};
+ integrations:'Integrations',configured:'ချိတ်ပြီး',notConfigured:'မချိတ်ရသေး',testMode:'test mode',
+ specialRequests:'အထူးတောင်းဆိုချက်များ (မထည့်လည်းရသည်)',specialRequestsPh:'အထပ်မြင့်၊ တိတ်ဆိတ်သောအခန်း…',
+ arrivalTime:'ရောက်ရှိချိန်',onlineCheckin:'Online check-in လုပ်ရန်',checkedIn:'Check-in ပြီးပြီ ✓',
+ redeemPoints:'အမှတ် 1000 → £10 လက်ဆောင်ကတ် (ဒီမို)',redeemHint:'အမှတ် 1000 = £10 ဒီမို လက်ဆောင်ကတ်။',
+ cheapestDates:'အသက်သာဆုံး ရက်များ',cheapestHint:'အသက်သာဆုံး စတင်ရက်များ (အခွန်အပါ)။',
+ arrivalsToday:'ဒီနေ့ ရောက်သူ / ထွက်သူ',arrivals:'ရောက်သူများ',departures:'ထွက်သူများ',inHouse:'တည်းခိုနေသူ'}};
 let lang=localStorage.getItem('lh_lang')||'en';
 const t=k=>(I18N[lang]&&I18N[lang][k])||I18N.en[k]||k;
 const AMENITIES=['pool','spa','wifi','gym','restaurant','bar','parking','beach'];
@@ -238,7 +248,7 @@ window.openHotel=async id=>{ let hotel=state.hotels.find(h=>h.id===id),rooms=[],
   <button class="primary" onclick="startBooking(${r.id})">${t('bookNow')}</button></div></article>`).join('');
  $('detailReviews').innerHTML=reviews.length?reviews.map(r=>`<div class="card"><span class="stars">${stars(r.rating)}</span>
   <p>${esc(r.comment)}</p><p class="muted">— ${esc(r.author)}</p></div>`).join(''):`<p class="muted">—</p>`;
- renderCalendar(rooms[0]); renderMap(hotel); loadChat(hotel.id);
+ renderCalendar(rooms[0]); loadCheapestDates(); renderMap(hotel); loadChat(hotel.id);
  renderTour(hotel,rooms); loadWeather(hotel); loadAttractions(hotel); };
 function dynamicFactorLocal(dateStr,occupancy){ const d=new Date(dateStr+'T12:00:00Z');
  const dow=d.getUTCDay(),month=d.getUTCMonth()+1;
@@ -371,8 +381,38 @@ function validCard(){ const num=$('cardNumber').value.replace(/[\s-]/g,'');
 function bookingCard(b){ const cancellable=['confirmed','checked_in'].includes(b.status);
  return `<div class="card"><b>${esc(b.code)}</b> · ${esc(b.hotel_name||'')} (${esc(b.city||'')}) — ${esc(b.room_name||'')}
   <br>${String(b.check_in).slice(0,10)} → ${String(b.check_out).slice(0,10)} · ${b.guests} ${t('guests')} · ${b.rooms_count} ${t('roomsCount')}
+  ${b.arrival_time?`<br>🕒 ${t('arrivalTime')}: ${esc(b.arrival_time)}`:''}
+  ${b.special_requests?`<br>📝 ${t('specialRequests')}: ${esc(b.special_requests)}`:''}
   <br>${t('total')}: <b>${money(b.total)}</b> · +${b.points_earned||0} ${t('points')} · ${t('status')}: <b>${esc(b.status)}</b>${b.payment_status?` · 💳 ${esc(b.payment_provider||'demo')}/${esc(b.payment_status)}`:''}
+  ${b.status==='confirmed'?`<br><button class="primary" onclick="onlineCheckin('${esc(b.code)}')">🛎️ ${t('onlineCheckin')}</button>`:''}
+  ${b.status==='checked_in'?`<br><span class="chip">${t('checkedIn')}</span>`:''}
   ${cancellable?`<br><button onclick="cancelBooking('${esc(b.code)}')">${t('cancel')}</button>`:''}</div>`; }
+window.onlineCheckin=async code=>{
+ if(state.demo){ const rows=JSON.parse(localStorage.getItem('lh_bookings')||'[]');
+  rows.forEach(b=>{if(b.code===code&&b.status==='confirmed')b.status='checked_in';});
+  localStorage.setItem('lh_bookings',JSON.stringify(rows)); }
+ else{ try{ await api('onlineCheckin',{code,email:$('findEmail').value||(state.user&&state.user.email)||''}); }
+  catch(e){ toast(e.message); return; } }
+ toast('🛎️ '+t('checkedIn')+' '+code); loadMyBookings(); };
+async function loadCheapestDates(){ const room=state.rooms&&state.rooms[0]; const box=$('cheapestList');
+ if(!room||!box)return; const nights=parseInt($('cheapNights').value,10)||2;
+ let dates=null;
+ if(!state.demo){ try{ dates=(await api('cheapestDates',{roomId:room.id,nights})).dates; }catch(e){} }
+ if(!dates){ // demo: same dynamic factors, occupancy estimate, incl. 10% tax
+  dates=[]; const today=new Date().toISOString().slice(0,10);
+  for(let i=0;i+nights<=60;i++){ const ci=new Date(Date.parse(today+'T12:00:00Z')+i*864e5).toISOString().slice(0,10);
+   const co=new Date(Date.parse(ci+'T12:00:00Z')+nights*864e5).toISOString().slice(0,10);
+   let base=0; for(let n=0;n<nights;n++){ const ds=new Date(Date.parse(ci+'T12:00:00Z')+n*864e5).toISOString().slice(0,10);
+    base+=Math.round(room.price*dynamicFactorLocal(ds,0.3)); }
+   const total=+(base*1.1).toFixed(2);
+   dates.push({checkIn:ci,checkOut:co,nights,total,perNight:+(total/nights).toFixed(2)}); }
+  dates.sort((a,b)=>a.total-b.total||a.checkIn.localeCompare(b.checkIn)); dates=dates.slice(0,5); }
+ box.innerHTML=dates.map((d,i)=>`<div class="card">${i===0?'🏆 ':''}<b>${d.checkIn} → ${d.checkOut}</b>
+  <br>${d.nights} ${t('nights')} · <b>${money(d.total)}</b> · ${money(d.perNight)} ${t('perNight')}
+  <br><button onclick="useCheapDates('${d.checkIn}','${d.checkOut}')">${t('bookNow')}</button></div>`).join('')
+  ||'<p class="muted">—</p>'; }
+window.useCheapDates=(ci,co)=>{ $('searchIn').value=ci; $('searchOut').value=co;
+ if(state.rooms&&state.rooms[0]) startBooking(state.rooms[0].id); };
 async function loadMyBookings(){ let rows=[];
  if(state.demo){ rows=JSON.parse(localStorage.getItem('lh_bookings')||'[]'); }
  else{ try{ rows=(await api('myBookings',{email:$('findEmail').value||(state.user&&state.user.email)||''})).bookings||[]; }
@@ -447,8 +487,16 @@ function renderAdmin(){ const d=state.adminData; if(!d)return; const a=d.analyti
  $('adminRooms').innerHTML=`<table><tr><th>ID</th><th>Hotel</th><th>Room</th><th>£</th><th>Units</th><th></th></tr>`+
   d.rooms.map(r=>`<tr><td>${r.id}</td><td>${esc(r.hotel_name)}</td><td>${esc(r.name)}</td><td>${r.price}</td><td>${r.total_units}</td>
    <td><button onclick="editRoom(${r.id})">Edit</button> <button onclick="deleteRoom(${r.id})">Delete</button></td></tr>`).join('')+'</table>';
+ const arr=d.arrivals||{arrivals:[],departures:[],inHouse:{n:0,rooms:0}};
+ const arrRow=b=>`<div class="card"><b>${esc(b.code)}</b> ${esc(b.hotel_name)} — ${esc(b.room_name)}
+  <br>${esc(b.guest_name)} · ${b.guests} ${t('guests')}${b.arrival_time?' · 🕒 '+esc(b.arrival_time):''} · ${esc(b.status)}
+  ${b.special_requests?`<br>📝 ${esc(b.special_requests)}`:''}</div>`;
+ $('adminArrivals').innerHTML=`<p><span class="chip">${t('inHouse')}: ${arr.inHouse.n||0} (${arr.inHouse.rooms||0} ${t('roomsCount')})</span></p>
+  <h4>🛬 ${t('arrivals')} (${arr.arrivals.length})</h4>${arr.arrivals.map(arrRow).join('')||'<p class="muted">—</p>'}
+  <h4>🛫 ${t('departures')} (${arr.departures.length})</h4>${arr.departures.map(arrRow).join('')||'<p class="muted">—</p>'}`;
  $('adminBookings').innerHTML=d.bookings.length?d.bookings.map(b=>`<div class="card"><b>${esc(b.code)}</b> ${esc(b.hotel_name)} — ${esc(b.room_name)}
   <br>${esc(b.guest_name)} (${esc(b.guest_email)}) · ${String(b.check_in).slice(0,10)}→${String(b.check_out).slice(0,10)} · ${money(b.total)}${b.payment_status?` · 💳 ${esc(b.payment_provider||'demo')}/${esc(b.payment_status)}`:''}${b.email_status?` · 📧 ${esc(b.email_status)}`:''}
+  ${b.arrival_time?`<br>🕒 ${t('arrivalTime')}: ${esc(b.arrival_time)}`:''}${b.special_requests?`<br>📝 ${esc(b.special_requests)}`:''}
   <br><select onchange="setBookingStatus(${b.id},this.value)">${['pending_payment','confirmed','checked_in','checked_out','cancelled','no_show']
    .map(s=>`<option ${s===b.status?'selected':''}>${s}</option>`).join('')}</select></div>`).join(''):'<p class="muted">No bookings</p>';
  $('adminMessages').innerHTML=d.messages.map(m=>`<div class="card"><b>${esc(m.sender)}</b> · ${esc(m.hotel_name||'')} · ${String(m.created_at).slice(0,16).replace('T',' ')}<br>${esc(m.body)}</div>`).join('')||'<p class="muted">No messages</p>';
@@ -557,13 +605,15 @@ document.addEventListener('DOMContentLoaded',async()=>{
    guests:parseInt($('bookGuests').value,10)||1,rooms:parseInt($('bookRooms').value,10)||1,
    guestName:$('bookName').value,guestEmail:$('bookEmail').value,
    addons:[...document.querySelectorAll('.addonCheck:checked')].map(x=>x.value),promoCode:$('bookPromo').value,
-   company:$('bookCompany').value,giftCardCode:$('bookGiftCard').value.trim(),paymentMethod:method,origin:location.origin};
+   company:$('bookCompany').value,giftCardCode:$('bookGiftCard').value.trim(),paymentMethod:method,origin:location.origin,
+   specialRequests:$('bookSpecial').value.trim(),arrivalTime:$('bookArrival').value};
   // NOTE: card fields are intentionally never included in payload.
   try{ let booking,price;
    if(state.demo){ price=currentPrice(); if(!price) throw new Error('Invalid dates');
     booking={code:'LH-'+Math.random().toString(36).slice(2,8).toUpperCase(),hotel_name:state.detail.name,
      city:state.detail.city,room_name:state.bookRoom.name,check_in:payload.checkIn,check_out:payload.checkOut,
-     guests:payload.guests,rooms_count:payload.rooms,total:price.total,points_earned:price.points,status:'confirmed'};
+     guests:payload.guests,rooms_count:payload.rooms,total:price.total,points_earned:price.points,status:'confirmed',
+     special_requests:payload.specialRequests||null,arrival_time:payload.arrivalTime||null};
     if(payload.giftCardCode&&price.giftCardApplied>0){ const cards=JSON.parse(localStorage.getItem('lh_gift_cards')||'[]');
      cards.forEach(c=>{if(c.code===payload.giftCardCode)c.balance=+(c.balance-price.giftCardApplied).toFixed(2);});
      localStorage.setItem('lh_gift_cards',JSON.stringify(cards)); state.giftBalance=0; }
@@ -579,6 +629,15 @@ document.addEventListener('DOMContentLoaded',async()=>{
    toast('✅ '+booking.code);
   }catch(err){ $('bookingResult').textContent='❌ '+err.message; } };
  $('findBookingsForm').onsubmit=e=>{ e.preventDefault(); loadMyBookings(); };
+ $('cheapBtn').onclick=()=>loadCheapestDates();
+ $('redeemBtn').onclick=async()=>{
+  if(!state.user){ $('redeemResult').textContent='⚠️ '+t('notSignedIn'); return; }
+  if(state.demo){ $('redeemResult').textContent='⚠️ '+t('demoMode'); return; }
+  try{ const d=await api('redeemLoyalty',{points:1000});
+   state.user.loyalty_points=d.loyaltyPoints; localStorage.setItem('lh_user',JSON.stringify(state.user));
+   $('redeemResult').innerHTML=`🎁 <b>${esc(d.giftCard.code)}</b> · ${money(d.giftCard.balance)} · -${d.pointsRedeemed} ${t('points')}`;
+   renderAccount(); toast('🎁 '+d.giftCard.code);
+  }catch(e){ $('redeemResult').textContent='❌ '+e.message; } };
  $('loginForm').onsubmit=async e=>{ e.preventDefault();
   if(state.demo){ toast(t('demoMode')); return; }
   try{ const d=await api('login',{email:$('loginEmail').value,password:$('loginPassword').value});
@@ -629,6 +688,10 @@ document.addEventListener('DOMContentLoaded',async()=>{
      state.adminData={hotels:state.hotels,rooms:state.hotels.flatMap(demoRooms),bookings:JSON.parse(localStorage.getItem('lh_bookings')||'[]'),
       reviews:[],messages:[],users:[],logs:[],giftCards:JSON.parse(localStorage.getItem('lh_gift_cards')||'[]'),
       housekeeping:JSON.parse(localStorage.getItem('lh_housekeeping')||'null')||demoHousekeeping(),integrations:state.integrations,emailQueue:[],
+      arrivals:{date:new Date().toISOString().slice(0,10),
+       arrivals:JSON.parse(localStorage.getItem('lh_bookings')||'[]').filter(b=>String(b.check_in).slice(0,10)===new Date().toISOString().slice(0,10)&&['confirmed','checked_in'].includes(b.status)),
+       departures:JSON.parse(localStorage.getItem('lh_bookings')||'[]').filter(b=>String(b.check_out).slice(0,10)===new Date().toISOString().slice(0,10)&&['confirmed','checked_in'].includes(b.status)),
+       inHouse:{n:0,rooms:0}},
       analytics:{totals:{bookings:0,revenue:0,cancelled:0},byCity:[],byDay:[],byStatus:[],byHotel:[],occupancy:{},giftCards:{}}};
      $('adminBody').classList.remove('hidden'); renderAdmin(); } } };
  document.querySelectorAll('#adminTabs button').forEach(b=>b.onclick=()=>{

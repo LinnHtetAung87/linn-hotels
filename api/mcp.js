@@ -12,7 +12,10 @@ const TOOLS=[
  {name:'cancel_booking',description:'(admin) Cancel a booking by id or code',inputSchema:{type:'object',properties:{id:{type:'number'},code:{type:'string'}}}},
  {name:'get_loyalty',description:'(admin) Loyalty points for a user email, or top members',inputSchema:{type:'object',properties:{email:{type:'string'}}}},
  {name:'get_weather',description:'Live weather at a hotel (Open-Meteo) by hotelId or city',inputSchema:{type:'object',properties:{hotelId:{type:'number'},city:{type:'string'}}}},
- {name:'get_attractions',description:'Nearby attractions for a hotel city by hotelId or city',inputSchema:{type:'object',properties:{hotelId:{type:'number'},city:{type:'string'}}}}];
+ {name:'get_attractions',description:'Nearby attractions for a hotel city by hotelId or city',inputSchema:{type:'object',properties:{hotelId:{type:'number'},city:{type:'string'}}}},
+ {name:'find_cheapest_dates',description:'Cheapest start dates for an N-night stay in the next 60 days (demo dynamic pricing incl. tax) by roomId or hotelId',inputSchema:{type:'object',properties:{roomId:{type:'number'},hotelId:{type:'number'},nights:{type:'number'},from:{type:'string'}}}},
+ {name:'get_arrivals',description:'(admin) Arrivals/departures board for a date (default today) plus in-house count',inputSchema:{type:'object',properties:{date:{type:'string'}}}},
+ {name:'online_checkin',description:'(admin) Online check-in a confirmed booking by code (opens day before check-in)',inputSchema:{type:'object',properties:{code:{type:'string'}},required:['code']}}];
 function send(res,obj){ res.statusCode=200; res.setHeader('Content-Type','application/json'); res.end(JSON.stringify(obj)); }
 function rpcError(id,code,message){ return {jsonrpc:'2.0',id:id??null,error:{code,message}}; }
 module.exports=async(req,res)=>{
@@ -26,7 +29,7 @@ module.exports=async(req,res)=>{
   if(method!=='tools/call') return send(res,rpcError(id,-32601,'Method not found: '+method));
   const name=params.name, args=params.arguments||{};
   if(!TOOLS.some(t=>t.name===name)) return send(res,rpcError(id,-32601,'Unknown tool: '+name));
-  const adminTools=['list_bookings','get_analytics','update_site_content','cancel_booking','get_loyalty'];
+  const adminTools=['list_bookings','get_analytics','update_site_content','cancel_booking','get_loyalty','get_arrivals','online_checkin'];
   if(adminTools.includes(name)&&!H.isAdmin(req,args)) return send(res,rpcError(id,-32001,'Admin password required (x-admin-password header)'));
   const db=H.getPool();
   if(!db){ if(name==='get_site_content') return ok(res,id,{demo:true,site:H.mergeSite(null)});
@@ -68,6 +71,22 @@ module.exports=async(req,res)=>{
      result={hotel:h.name,city:h.city,weather:await H.fetchWeather(h.lat,h.lng)}; break; }
    case 'get_attractions': { const h=await hotelFor(db,args);
      result={hotel:h.name,city:h.city,attractions:H.attractionsFor(h.city)}; break; }
+   case 'find_cheapest_dates': { let room=null;
+     if(args.roomId) room=(await db.query('SELECT * FROM rooms WHERE id=$1',[args.roomId])).rows[0];
+     else if(args.hotelId) room=(await db.query('SELECT * FROM rooms WHERE hotel_id=$1 AND active ORDER BY price LIMIT 1',[args.hotelId])).rows[0];
+     if(!room) throw Object.assign(new Error('Room not found (give roomId or hotelId)'),{rpc:-32602});
+     const from=/^\d{4}-\d{2}-\d{2}$/.test(args.from||'')?args.from:new Date().toISOString().slice(0,10);
+     const occRows=(await db.query(`SELECT check_in,check_out,rooms_count FROM bookings
+       WHERE room_id=$1 AND status IN('confirmed','checked_in','pending_payment') AND check_out>$2`,[room.id,from])).rows;
+     const occupancyByDate={};
+     for(const b of occRows){ let d=String(b.check_in).slice(0,10); const end=String(b.check_out).slice(0,10); let guard=0;
+       while(d<end&&guard++<365){ occupancyByDate[d]=(occupancyByDate[d]||0)+(room.total_units?b.rooms_count/room.total_units:0);
+         d=new Date(Date.parse(d+'T12:00:00Z')+864e5).toISOString().slice(0,10); } }
+     result={demo:true,roomId:room.id,roomName:room.name,
+       dates:H.cheapestDates({roomPrice:Number(room.price),nights:args.nights,from,site,occupancyByDate})}; break; }
+   case 'get_arrivals': result=await H.arrivalsBoard(db,args.date); break;
+   case 'online_checkin': { const r=await H.onlineCheckin(db,{code:reqArg('code'),admin:true});
+     result={booking:r.booking,alreadyCheckedIn:r.alreadyCheckedIn}; break; }
    case 'get_loyalty': result=args.email
      ? {user:(await db.query('SELECT id,name,email,loyalty_points FROM users WHERE lower(email)=lower($1)',[args.email])).rows[0]||null}
      : {members:(await db.query('SELECT id,name,email,loyalty_points FROM users ORDER BY loyalty_points DESC LIMIT 50')).rows}; break;

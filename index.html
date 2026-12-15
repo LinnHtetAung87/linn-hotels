@@ -66,6 +66,13 @@
   <h3 data-i18n="priceCalendar">Price calendar (dynamic pricing)</h3>
   <p class="muted" data-i18n="dynamicNote">Prices move with weekend, season and occupancy — the multiplier is shown on each day.</p>
   <div id="priceCalendar" class="calendar"></div>
+  <h3>💸 <span data-i18n="cheapestDates">Cheapest dates</span></h3>
+  <p class="muted" data-i18n="cheapestHint">Cheapest start dates for your stay length (dynamic pricing, incl. tax).</p>
+  <div class="card row">
+   <label><span data-i18n="nights">nights</span><input id="cheapNights" type="number" min="1" max="30" value="2"></label>
+   <button id="cheapBtn" class="primary" data-i18n="search">Search</button>
+  </div>
+  <div id="cheapestList" class="grid"></div>
   <h3 data-i18n="map">Map</h3><div id="hotelMap" class="map"></div><p id="mapFallback" class="muted"></p>
   <h3 data-i18n="chatHotel">Chat with hotel</h3>
   <div class="card"><div id="chatBox" class="chatBox"></div>
@@ -106,6 +113,9 @@
  <!-- ACCOUNT -->
  <section id="view-account" class="hidden"><h2 data-i18n="navAccount">Account</h2>
   <div id="accountInfo" class="card"></div>
+  <div class="card"><p class="muted" data-i18n="redeemHint">Loyalty: 1000 points = £10 demo gift card.</p>
+   <button id="redeemBtn" class="primary" data-i18n="redeemPoints">Redeem 1000 points → £10 gift card (demo)</button>
+   <p id="redeemResult"></p></div>
   <div class="grid2">
    <form id="loginForm" class="card"><h3 data-i18n="login">Log in</h3>
     <label>Email<input id="loginEmail" type="email" required></label>
@@ -180,7 +190,11 @@
      </div><label class="check"><input type="checkbox" id="roomActive" checked> Active</label>
      <div class="row"><button class="primary">Save room</button><button type="button" id="roomReset">New / clear</button></div></form>
     <div id="adminRooms"></div></div>
-   <div id="tab-bookings" class="tabPane hidden"><div id="adminBookings"></div></div>
+   <div id="tab-bookings" class="tabPane hidden">
+    <h3 data-i18n="arrivalsToday">Arrivals / departures today</h3>
+    <div id="adminArrivals"></div>
+    <h3 data-i18n="navBookings">My bookings</h3>
+    <div id="adminBookings"></div></div>
    <div id="tab-housekeeping" class="tabPane hidden">
     <div id="housekeepingSummary" class="grid"></div>
     <label>Hotel filter<select id="hkHotelFilter"><option value="">All hotels</option></select></label>
@@ -217,6 +231,11 @@
   <div id="groupBox" class="card hidden"><b data-i18n="groupBooking">Group / corporate booking</b>
    <p class="muted" data-i18n="groupNote">5+ rooms: 10% group discount applied automatically.</p>
    <label><span data-i18n="company">Company</span><input id="bookCompany" placeholder="Company Ltd"></label></div>
+  <div class="grid2">
+   <label><span data-i18n="arrivalTime">Arrival time</span><input type="time" id="bookArrival" value="15:00"></label>
+   <label><span data-i18n="specialRequests">Special requests (optional)</span>
+    <input id="bookSpecial" maxlength="500" placeholder="High floor, quiet room…"></label>
+  </div>
   <label><span data-i18n="promoCode">Promo code</span><input id="bookPromo" placeholder="WELCOME10"></label>
   <label><span data-i18n="giftCardCode">Gift card code</span>
    <span class="row"><input id="bookGiftCard" placeholder="GC-…"><button type="button" id="applyGiftCard" data-i18n="apply">Apply</button></span></label>

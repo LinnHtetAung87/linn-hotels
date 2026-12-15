@@ -178,6 +178,9 @@ async function ensureDb(db){
  await db.query(`ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS attempts INT DEFAULT 0`);
  await db.query(`ALTER TABLE email_queue ADD COLUMN IF NOT EXISTS last_attempt_at TIMESTAMPTZ`);
  await db.query(`CREATE TABLE IF NOT EXISTS site_content(id INT PRIMARY KEY,content JSONB,updated_at TIMESTAMPTZ DEFAULT now())`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS special_requests TEXT`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS arrival_time TEXT`);
+ await db.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ`);
  const c=await db.query('SELECT count(*)::int AS n FROM hotels');
  if(c.rows[0].n===0){
   for(const h of HOTELS){ const r=await db.query('INSERT INTO hotels(name,city,country,stars,lat,lng,base_price,amenities,image,description) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id',h);
@@ -382,8 +385,88 @@ async function sendBookingEmail(opts){ opts=opts||{}; const env=opts.env||proces
  }catch(e){ return {configured:true,queued:true,sent:false,subject:content.subject,
   note:'queued — Resend unreachable: '+stripSecrets(e.message,env)}; } }
 
+/* ---- Online check-in, loyalty redemption, cheapest dates, arrivals ---- */
+const LOYALTY_REDEEM={points:1000,amount:10}; // 1000 points -> £10 gift card (demo)
+function cleanArrivalTime(v){ const m=String(v||'').trim().match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+ return m?m[0]:null; }
+function dateStr(v){ return v instanceof Date?v.toISOString().slice(0,10):String(v||'').slice(0,10); }
+/* Guest online check-in: booking code + guest email must match (admin may
+   pass admin=true). Allowed from the day before check-in until check-out,
+   only from confirmed. Idempotent once checked in. */
+async function onlineCheckin(db,{code,email,admin,today}={}){
+ const b=(await db.query('SELECT * FROM bookings WHERE upper(code)=upper($1)',[String(code||'').trim()])).rows[0];
+ if(!b) throw Object.assign(new Error('Booking not found'),{status:404});
+ if(!admin&&String(email||'').toLowerCase()!==String(b.guest_email).toLowerCase())
+  throw Object.assign(new Error('Email does not match this booking'),{status:403});
+ if(b.status==='checked_in') return {booking:b,alreadyCheckedIn:true};
+ if(b.status!=='confirmed')
+  throw Object.assign(new Error('Booking is '+b.status+'; online check-in needs a confirmed booking'),{status:409});
+ const todayStr=today||new Date().toISOString().slice(0,10);
+ const dayBefore=new Date(Date.parse(dateStr(b.check_in)+'T00:00:00Z')-864e5).toISOString().slice(0,10);
+ if(todayStr<dayBefore)
+  throw Object.assign(new Error('Online check-in opens the day before check-in ('+dayBefore+')'),{status:409});
+ if(todayStr>=dateStr(b.check_out))
+  throw Object.assign(new Error('This stay has already ended'),{status:409});
+ const upd=(await db.query("UPDATE bookings SET status='checked_in',checked_in_at=now() WHERE id=$1 RETURNING *",[b.id])).rows[0];
+ if(b.user_id) await db.query('INSERT INTO notifications(user_id,kind,body) VALUES($1,$2,$3)',
+  [b.user_id,'checkin','Online check-in complete for booking '+b.code+'.']);
+ return {booking:upd,alreadyCheckedIn:false}; }
+/* Redeem loyalty points for a gift card. Points are deducted with a guarded
+   UPDATE so concurrent redeems cannot overspend; gift card is demo value. */
+async function redeemLoyalty(db,user,pointsWanted){
+ const blocks=Math.max(1,Math.floor((parseInt(pointsWanted,10)||LOYALTY_REDEEM.points)/LOYALTY_REDEEM.points));
+ const points=blocks*LOYALTY_REDEEM.points, amount=blocks*LOYALTY_REDEEM.amount;
+ const upd=(await db.query(
+  'UPDATE users SET loyalty_points=loyalty_points-$1 WHERE id=$2 AND loyalty_points>=$1 RETURNING loyalty_points',
+  [points,user.id])).rows[0];
+ if(!upd) throw Object.assign(new Error('Not enough loyalty points: '+points+' needed for a £'+amount+' gift card'),{status:409});
+ const code='GC-'+crypto.randomBytes(5).toString('hex').toUpperCase();
+ try{
+  const card=(await db.query(
+   'INSERT INTO gift_cards(code,amount,balance,buyer_name,buyer_email,recipient,status) VALUES($1,$2,$2,$3,$4,$5,$6) RETURNING code,amount,balance,status,created_at',
+   [code,amount,user.name||'',user.email||'',user.name||'','active'])).rows[0];
+  return {giftCard:card,pointsRedeemed:points,loyaltyPoints:upd.loyalty_points,demo:true,
+   note:'Demo gift card from loyalty points — no real money.'};
+ }catch(e){ // refund the points if card creation failed
+  await db.query('UPDATE users SET loyalty_points=loyalty_points+$1 WHERE id=$2',[points,user.id]);
+  throw e; } }
+/* Cheapest start dates for an N-night stay in the next `windowDays`, using
+   the same dynamic pricing as booking (occupancy per night when known). */
+function cheapestDates({roomPrice,nights=2,from,windowDays=60,occupancyByDate={},site,limit=5}={}){
+ nights=Math.min(90,Math.max(1,parseInt(nights,10)||2));
+ windowDays=Math.min(180,Math.max(nights,parseInt(windowDays,10)||60));
+ const startStr=/^\d{4}-\d{2}-\d{2}$/.test(from||'')?from:new Date().toISOString().slice(0,10);
+ const out=[];
+ for(let i=0;i+nights<=windowDays;i++){
+  const ci=new Date(Date.parse(startStr+'T12:00:00Z')+i*864e5).toISOString().slice(0,10);
+  const co=new Date(Date.parse(ci+'T12:00:00Z')+nights*864e5).toISOString().slice(0,10);
+  let occSum=0;
+  for(let n=0;n<nights;n++){
+   const ds=new Date(Date.parse(ci+'T12:00:00Z')+n*864e5).toISOString().slice(0,10);
+   occSum+=Number(occupancyByDate[ds])||0; }
+  const price=priceBooking({roomPrice,checkIn:ci,checkOut:co,rooms:1,site,occupancy:occSum/nights});
+  out.push({checkIn:ci,checkOut:co,nights,total:price.total,
+   perNight:+(price.total/nights).toFixed(2),avgMultiplier:price.dynamic.avgMultiplier}); }
+ out.sort((a,b)=>a.total-b.total||a.checkIn.localeCompare(b.checkIn));
+ return out.slice(0,Math.min(20,Math.max(1,parseInt(limit,10)||5))); }
+/* Admin arrivals/departures board for one date (default today). */
+async function arrivalsBoard(db,date){
+ const day=/^\d{4}-\d{2}-\d{2}$/.test(date||'')?date:new Date().toISOString().slice(0,10);
+ const cols=`b.*,h.name AS hotel_name,h.city,r.name AS room_name`;
+ const arrivals=(await db.query(
+  `SELECT ${cols} FROM bookings b JOIN hotels h ON h.id=b.hotel_id JOIN rooms r ON r.id=b.room_id
+   WHERE b.check_in=$1 AND b.status IN('confirmed','checked_in') ORDER BY h.name,b.guest_name`,[day])).rows;
+ const departures=(await db.query(
+  `SELECT ${cols} FROM bookings b JOIN hotels h ON h.id=b.hotel_id JOIN rooms r ON r.id=b.room_id
+   WHERE b.check_out=$1 AND b.status IN('confirmed','checked_in') ORDER BY h.name,b.guest_name`,[day])).rows;
+ const inHouse=(await db.query(
+  `SELECT count(*)::int AS n,COALESCE(SUM(rooms_count),0)::int AS rooms FROM bookings
+   WHERE status='checked_in' AND check_in<=$1 AND check_out>$1`,[day])).rows[0];
+ return {date:day,arrivals,departures,inHouse}; }
+
 module.exports={getPool,ensureDb,getSite,mergeSite,DEFAULT_SITE,HOTELS,ROOM_TYPES,IMG,ADDONS,priceBooking,nightsBetween,
  hashPassword,verifyPassword,sha256,isAdmin,timingSafeEq,logApi,redact,
  ATTRACTIONS,attractionsFor,fetchWeather,dynamicFactor,nightlyPrices,GROUP_MIN_ROOMS,GROUP_DISCOUNT_PERCENT,
  integrationsStatus,createStripeCheckout,verifyStripeSession,verifyStripeWebhook,readRawBody,
- sendEmail,sendBookingEmail,bookingEmailContent,retryEmailQueue,emailRetryLimit,safeOrigin,stripSecrets};
+ sendEmail,sendBookingEmail,bookingEmailContent,retryEmailQueue,emailRetryLimit,safeOrigin,stripSecrets,
+ LOYALTY_REDEEM,cleanArrivalTime,onlineCheckin,redeemLoyalty,cheapestDates,arrivalsBoard};
