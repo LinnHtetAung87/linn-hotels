@@ -25,6 +25,12 @@ module.exports=async(req,res)=>{
       recommendation:H.roomRecommendation(H.seedHotelsWithRooms(),{...Object.fromEntries(url.searchParams),...body})});
     if(act==='stayBudget') return send(res,200,{ok:true,demo:true,
       plan:H.stayBudgetPlan(H.seedHotelsWithRooms(),{...Object.fromEntries(url.searchParams),...body})});
+    if(act==='packingList') return send(res,200,{ok:true,demo:true,
+      packing:H.packingList({...Object.fromEntries(url.searchParams),...body})});
+    if(act==='cancellationRefund') return send(res,200,{ok:true,demo:true,
+      refund:H.cancellationRefund({...Object.fromEntries(url.searchParams),...body})});
+    if(act==='amenityCoverage') return send(res,200,{ok:true,demo:true,
+      coverage:H.amenityCoverage(H.seedHotelsWithRooms(),{...Object.fromEntries(url.searchParams),...body})});
     if(act==='site'||act==='status') return send(res,200,{ok:true,demo:true,site:H.mergeSite(null),integrations:H.integrationsStatus(),message:'DATABASE_URL not set — demo mode'});
     return send(res,503,{ok:false,demo:true,error:'Database not configured (demo mode)'}); }
   await H.ensureDb(db); const site=await H.getSite(db);
@@ -280,6 +286,10 @@ module.exports=async(req,res)=>{
      const rooms=(await q('SELECT * FROM rooms WHERE active ORDER BY price')).rows;
      hotels.forEach(h=>{h.rooms=rooms.filter(r=>r.hotel_id===h.id);});
      out={ok:true,plan:H.stayBudgetPlan(hotels,{...Object.fromEntries(url.searchParams),...body})}; } break;
+   case 'packingList': out={ok:true,packing:H.packingList({...Object.fromEntries(url.searchParams),...body})}; break;
+   case 'cancellationRefund': out={ok:true,refund:H.cancellationRefund({...Object.fromEntries(url.searchParams),...body})}; break;
+   case 'amenityCoverage': { const hotels=(await q('SELECT * FROM hotels WHERE active ORDER BY stars DESC,base_price')).rows;
+     out={ok:true,coverage:H.amenityCoverage(hotels,{...Object.fromEntries(url.searchParams),...body})}; } break;
    case 'setHotelActive': needAdmin(); {
      const hid=parseInt(body.id,10);
      if(!hid||typeof body.active!=='boolean')

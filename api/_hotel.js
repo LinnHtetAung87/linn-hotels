@@ -571,10 +571,67 @@ function stayBudgetPlan(hotels,opts){
    note:'DEMO budget plan: cheapest fitting room x nights + 10% tax, before dynamic pricing/add-ons. Availability not checked.'};
 }
 
+
+/* ===== Round-4 free features: packing list, cancellation estimate, amenity coverage ===== */
+function packingList(opts){
+ opts=opts||{};
+ const city=String(opts.city||'').trim()||'your destination';
+ const days=Math.max(1,Math.min(30,parseInt(opts.days,10)||3));
+ const purpose=['leisure','business','beach'].includes(String(opts.purpose||'').toLowerCase())
+  ?String(opts.purpose).toLowerCase():'leisure';
+ const month=/^\d{4}-(\d{2})/.test(String(opts.checkIn||''))
+  ?Number(String(opts.checkIn).slice(5,7)):new Date().getUTCMonth()+1;
+ const warm=[5,6,7,8,9].includes(month);
+ const items=['Passport / ID','Phone charger','Travel adapter','Toiletries','Medicines',
+  Math.min(days,7)+'× outfits','Comfortable walking shoes','Reusable water bottle'];
+ if(warm)items.push('Light layers','Sun cream','Sunglasses','Swimwear');
+ else items.push('Warm coat','Layers / jumper','Umbrella','Gloves');
+ if(purpose==='business')items.push('Laptop + charger','Smart outfit','Notebook');
+ if(purpose==='beach')items.push('Beach towel','Sandals','Dry bag');
+ if(days>7)items.push('Laundry bag','Extra chargers / cables');
+ return {city,days,purpose,season:warm?'warm':'cool',items,demo:true,
+  note:'DEMO packing list from days/purpose/season only — check the live weather and airline baggage rules before you travel.'};
+}
+function cancellationRefund(opts){
+ opts=opts||{};
+ const total=Math.max(0,Math.min(100000,Number(opts.totalGBP)||0));
+ let daysBefore=Number(opts.daysBeforeCheckIn);
+ if(!Number.isFinite(daysBefore)&&/^\d{4}-\d{2}-\d{2}$/.test(String(opts.checkIn||'')))
+  daysBefore=Math.floor((Date.parse(opts.checkIn+'T12:00:00Z')-Date.now())/86400000);
+ if(!Number.isFinite(daysBefore))daysBefore=7;
+ daysBefore=Math.max(-30,Math.min(365,Math.floor(daysBefore)));
+ const percent=daysBefore>=7?100:daysBefore>=3?50:daysBefore>=1?25:0;
+ const refund=Math.round(total*percent)/100;
+ return {totalGBP:Math.round(total*100)/100,daysBeforeCheckIn:daysBefore,
+  refundPercent:percent,refundGBP:refund,feeGBP:Math.round((total-refund)*100)/100,demo:true,
+  policy:'DEMO policy: 7+ days 100%, 3-6 days 50%, 1-2 days 25%, check-in day or later 0%.',
+  note:'DEMO estimate only — no booking is cancelled and no money moves.'};
+}
+function amenityCoverage(hotels,opts){
+ opts=opts||{};
+ const wanted=String(opts.amenity||'').trim().toLowerCase();
+ const byAmenity={};
+ for(const h of (hotels||[])){
+  for(const a of String(h.amenities||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)){
+   if(!byAmenity[a])byAmenity[a]={amenity:a,hotels:0,cities:new Set(),cheapest:null};
+   const row=byAmenity[a];row.hotels++;row.cities.add(h.city);
+   const price=Number(h.base_price)||null;
+   if(price&&(!row.cheapest||price<row.cheapest.basePriceGBP))
+    row.cheapest={hotelId:h.id,hotel:h.name,city:h.city,basePriceGBP:price};
+  }}
+ let rows=Object.values(byAmenity).map(r=>({amenity:r.amenity,hotels:r.hotels,
+  cities:[...r.cities].sort(),cheapest:r.cheapest}))
+  .sort((a,b)=>b.hotels-a.hotels||a.amenity.localeCompare(b.amenity));
+ if(wanted)rows=rows.filter(r=>r.amenity===wanted);
+ return {amenities:rows,totalHotels:(hotels||[]).length,demo:true,
+  note:'DEMO coverage from listed hotel amenities; base price before dynamic pricing/tax. Availability not checked.'};
+}
+
 module.exports={getPool,ensureDb,getSite,mergeSite,DEFAULT_SITE,HOTELS,ROOM_TYPES,IMG,ADDONS,priceBooking,nightsBetween,
  hashPassword,verifyPassword,sha256,isAdmin,timingSafeEq,logApi,redact,
  ATTRACTIONS,attractionsFor,fetchWeather,dynamicFactor,nightlyPrices,GROUP_MIN_ROOMS,GROUP_DISCOUNT_PERCENT,
  integrationsStatus,createStripeCheckout,verifyStripeSession,verifyStripeWebhook,readRawBody,
  sendEmail,sendBookingEmail,bookingEmailContent,retryEmailQueue,emailRetryLimit,safeOrigin,stripSecrets,
  LOYALTY_REDEEM,cleanArrivalTime,onlineCheckin,redeemLoyalty,cheapestDates,arrivalsBoard,
- seedHotelsWithRooms,stayQuoteCompare,itineraryFor,bookingsCsv,roomRecommendation,stayBudgetPlan};
+ seedHotelsWithRooms,stayQuoteCompare,itineraryFor,bookingsCsv,roomRecommendation,stayBudgetPlan,
+ packingList,cancellationRefund,amenityCoverage};

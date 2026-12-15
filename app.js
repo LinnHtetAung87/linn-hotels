@@ -45,7 +45,9 @@ en:{navHotels:'Hotels',navBookings:'My bookings',navWishlist:'Wishlist',navCompa
  roomRecommend:'Room recommendation (demo)',recommendRooms:'Recommend rooms',stayBudget:'Stay budget planner (demo)',
  totalBudget:'Total budget £',planBudget:'Plan budget',leftOver:'left over',estTotal:'est. total incl. tax',
  hotelActiveAdmin:'Show / hide hotel (admin)',hotelId:'Hotel id',hotelVisible:'Visible on customer site',
- saveVisibility:'Save visibility'},
+ saveVisibility:'Save visibility',packing:'Packing list (demo)',purpose:'Purpose',packBtn:'Make list',
+ cancelRefund:'Cancellation refund estimate (demo)',daysBefore:'Days before check-in',estimateRefund:'Estimate refund',
+ amenityCoverage:'Amenity coverage (demo)',amenity:'Amenity',checkCoverage:'Check coverage'},
 my:{navHotels:'ဟိုတယ်များ',navBookings:'ကျွန်ုပ်၏ ဘွတ်ကင်များ',navWishlist:'စိတ်ကြိုက်စာရင်း',navCompare:'နှိုင်းယှဉ်',navAccount:'အကောင့်',navAdmin:'အက်ဒမင်',
  city:'မြို့ / ဟိုတယ်',checkIn:'ဝင်ရောက်ရက်',checkOut:'ထွက်ခွာရက်',guests:'ဧည့်သည်',search:'ရှာဖွေ',featured:'အထူးဟိုတယ်များ',
  filters:'စစ်ထုတ်ရန်',minStars:'အနည်းဆုံး ကြယ်',maxPrice:'အများဆုံးဈေး/ည (GBP)',sortBy:'အစီအစဉ်',clear:'ရှင်းလင်း',
@@ -89,7 +91,9 @@ my:{navHotels:'ဟိုတယ်များ',navBookings:'ကျွန်ု�
  roomRecommend:'အခန်း အကြံပြုချက် (demo)',recommendRooms:'အခန်း အကြံပြုရန်',stayBudget:'တည်းခိုခ ဘတ်ဂျက် စီစဉ်မှု (demo)',
  totalBudget:'စုစုပေါင်း ဘတ်ဂျက် £',planBudget:'ဘတ်ဂျက် စီစဉ်ရန်',leftOver:'ကျန်ငွေ',estTotal:'အခွန်အပါ ခန့်မှန်း စုစုပေါင်း',
  hotelActiveAdmin:'ဟိုတယ် ပြ / ဖျောက် (admin)',hotelId:'ဟိုတယ် id',hotelVisible:'ဝယ်သူ site တွင် မြင်ရသည်',
- saveVisibility:'မြင်ရမှု သိမ်းရန်'}};
+ saveVisibility:'မြင်ရမှု သိမ်းရန်',packing:'ပစ္စည်းစာရင်း (demo)',purpose:'ရည်ရွယ်ချက်',packBtn:'စာရင်း လုပ်ရန်',
+ cancelRefund:'ပယ်ဖျက်လျှင် ပြန်ရငွေ ခန့်မှန်း (demo)',daysBefore:'ဝင်ရောက်ရက်မတိုင်မီ ရက်',estimateRefund:'ခန့်မှန်းရန်',
+ amenityCoverage:'ဝန်ဆောင်မှု ရရှိနိုင်မှု (demo)',amenity:'ဝန်ဆောင်မှု',checkCoverage:'စစ်ရန်'}};
 let lang=localStorage.getItem('lh_lang')||'en';
 const t=k=>(I18N[lang]&&I18N[lang][k])||I18N.en[k]||k;
 const AMENITIES=['pool','spa','wifi','gym','restaurant','bar','parking','beach'];
@@ -804,6 +808,30 @@ async function handlePaymentReturn(){ const params=new URLSearchParams(location.
    $('haResult').textContent='✅ '+d.hotel.name+' · '+(d.hotel.active?'visible':'hidden');
    await loadHotels();
   }catch(err){ $('haResult').textContent='⛔ '+err.message; } };
+
+ // Round-4: packing list + cancellation estimate + amenity coverage (demo/free)
+ if($('pkBtn')) $('pkBtn').onclick=async()=>{
+  try{ const d=await api('packingList',{city:$('pkCity').value.trim()||'Yangon',
+    days:Number($('pkDays').value)||3,purpose:$('pkPurpose').value});
+   const p=d.packing||{items:[]};
+   $('pkResult').innerHTML=`<div class="card"><h3>🧳 ${esc(p.city)} · ${p.days} ${t('days')} · ${esc(p.season||'')}</h3>${
+    p.items.map(i=>`<p>☐ ${esc(i)}</p>`).join('')}<p class="muted">${esc(p.note||'')}</p></div>`;
+  }catch(err){ toast(err.message); } };
+ if($('crBtn')) $('crBtn').onclick=async()=>{
+  try{ const d=await api('cancellationRefund',{totalGBP:Number($('crTotal').value)||0,
+    daysBeforeCheckIn:Number($('crDays').value)||0});
+   const r=d.refund||{};
+   $('crResult').textContent='↩️ '+money(r.refundGBP)+' ('+r.refundPercent+'%) · '
+    +r.policy+' · demo';
+  }catch(err){ toast(err.message); } };
+ if($('acBtn')) $('acBtn').onclick=async()=>{
+  try{ const d=await api('amenityCoverage',{amenity:$('acAmenity').value.trim()});
+   const rows=(d.coverage&&d.coverage.amenities)||[];
+   $('acResult').innerHTML=rows.length?rows.map(a=>
+    `<div class="card"><h3>${esc(a.amenity)}</h3><p class="muted">${a.hotels} ${t('hotels')} · ${esc(a.cities.join(', '))}${
+     a.cheapest?' · '+esc(a.cheapest.hotel)+' '+money(a.cheapest.basePriceGBP)+t('perNight'):''} · demo</p></div>`).join('')
+    :`<p class="muted">${t('noQuotes')}</p>`;
+  }catch(err){ toast(err.message); } };
  // boot: site content first (live admin control), then hotels
  try{ const d=await api('site'); state.site=mergeSite(d.site); state.demo=!!d.demo;
   if(d.integrations) state.integrations=d.integrations; }

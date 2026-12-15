@@ -77,7 +77,25 @@
     <label><span data-i18n="nights">nights</span><input type="number" id="sbNights" min="1" max="30" value="2"></label>
     <label><span data-i18n="guests">Guests</span><input type="number" id="sbGuests" min="1" max="10" value="2"></label>
     <button id="sbBtn" class="primary" data-i18n="planBudget">Plan budget</button>
-   </div><div id="sbResult" class="grid"></div></div>
+   </div><div id="sbResult" class="grid"></div>
+   <h3>🧳 <span data-i18n="packing">Packing list (demo)</span></h3>
+   <div class="row wrapRow">
+    <label><span data-i18n="city">City / hotel</span><input id="pkCity" placeholder="Yangon"></label>
+    <label><span data-i18n="days">Days</span><input id="pkDays" type="number" min="1" max="30" value="3"></label>
+    <label><span data-i18n="purpose">Purpose</span><select id="pkPurpose"><option value="leisure">leisure</option><option value="business">business</option><option value="beach">beach</option></select></label>
+    <button id="pkBtn" class="primary" data-i18n="packBtn">Make list</button>
+   </div><div id="pkResult"></div>
+   <h3>↩️ <span data-i18n="cancelRefund">Cancellation refund estimate (demo)</span></h3>
+   <div class="row wrapRow">
+    <label><span data-i18n="totalBudget">Total budget £</span><input id="crTotal" type="number" min="0" value="300"></label>
+    <label><span data-i18n="daysBefore">Days before check-in</span><input id="crDays" type="number" min="0" value="5"></label>
+    <button id="crBtn" class="primary" data-i18n="estimateRefund">Estimate refund</button>
+   </div><p id="crResult" class="muted"></p>
+   <h3>🏊 <span data-i18n="amenityCoverage">Amenity coverage (demo)</span></h3>
+   <div class="row wrapRow">
+    <label><span data-i18n="amenity">Amenity</span><input id="acAmenity" placeholder="pool"></label>
+    <button id="acBtn" class="primary" data-i18n="checkCoverage">Check coverage</button>
+   </div><div id="acResult" class="grid"></div></div>
   <div id="loyaltySection" class="card"><h2 data-i18n="loyalty">Loyalty</h2><p id="loyaltyText"></p></div>
   <div id="reviewsSection"><h2 data-i18n="guestReviews">Guest reviews</h2><div id="homeReviews" class="grid"></div></div>
  </section>

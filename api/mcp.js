@@ -21,7 +21,10 @@ const TOOLS=[
  {name:'online_checkin',description:'(admin) Online check-in a confirmed booking by code (opens day before check-in)',inputSchema:{type:'object',properties:{code:{type:'string'}},required:['code']}},
  {name:'get_room_recommendation',description:'DEMO room recommendation by guests, optional city, maxNightlyGBP and amenities (comma list); availability not checked',inputSchema:{type:'object',properties:{guests:{type:'number'},city:{type:'string'},maxNightlyGBP:{type:'number'},amenities:{type:'string'}}}},
  {name:'get_stay_budget_plan',description:'DEMO stay budget plan: hotels whose cheapest fitting room x nights + 10% tax fits totalBudgetGBP (guests, optional city); availability not checked',inputSchema:{type:'object',properties:{totalBudgetGBP:{type:'number'},nights:{type:'number'},guests:{type:'number'},city:{type:'string'}}}},
- {name:'set_hotel_active',description:'(admin) Show/hide a hotel on the customer site by id + active boolean',inputSchema:{type:'object',properties:{id:{type:'number'},active:{type:'boolean'}},required:['id','active']}}];
+ {name:'set_hotel_active',description:'(admin) Show/hide a hotel on the customer site by id + active boolean',inputSchema:{type:'object',properties:{id:{type:'number'},active:{type:'boolean'}},required:['id','active']}},
+ {name:'get_packing_list',description:'DEMO packing list by city, days, purpose (leisure/business/beach) and check-in season',inputSchema:{type:'object',properties:{city:{type:'string'},days:{type:'number'},purpose:{type:'string'},checkIn:{type:'string'}}}},
+ {name:'get_cancellation_refund_estimate',description:'DEMO cancellation refund estimate from totalGBP and daysBeforeCheckIn (or checkIn date); cancels nothing',inputSchema:{type:'object',properties:{totalGBP:{type:'number'},daysBeforeCheckIn:{type:'number'},checkIn:{type:'string'}}}},
+ {name:'get_amenity_coverage',description:'DEMO amenity coverage: hotels/cities per amenity and cheapest hotel with it (optional amenity filter)',inputSchema:{type:'object',properties:{amenity:{type:'string'}}}}];
 function send(res,obj){ res.statusCode=200; res.setHeader('Content-Type','application/json'); res.end(JSON.stringify(obj)); }
 function rpcError(id,code,message){ return {jsonrpc:'2.0',id:id??null,error:{code,message}}; }
 module.exports=async(req,res)=>{
@@ -44,6 +47,9 @@ module.exports=async(req,res)=>{
     if(name==='get_site_content') return ok(res,id,{demo:true,site:H.mergeSite(null)});
     if(name==='get_room_recommendation') return ok(res,id,{demo:true,recommendation:H.roomRecommendation(H.seedHotelsWithRooms(),args)});
     if(name==='get_stay_budget_plan') return ok(res,id,{demo:true,plan:H.stayBudgetPlan(H.seedHotelsWithRooms(),args)});
+    if(name==='get_packing_list') return ok(res,id,{demo:true,packing:H.packingList(args)});
+    if(name==='get_cancellation_refund_estimate') return ok(res,id,{demo:true,refund:H.cancellationRefund(args)});
+    if(name==='get_amenity_coverage') return ok(res,id,{demo:true,coverage:H.amenityCoverage(H.seedHotelsWithRooms(),args)});
     if(name==='get_weather'||name==='get_attractions'){ const h=seedHotel(args);
       return ok(res,id,name==='get_attractions'?{demo:true,city:h.city,attractions:H.attractionsFor(h.city)}
         :{demo:true,hotel:h.name,city:h.city,weather:await H.fetchWeather(h.lat,h.lng)}); }
@@ -123,6 +129,10 @@ module.exports=async(req,res)=>{
      const rows=(await db.query('UPDATE hotels SET active=$1 WHERE id=$2 RETURNING id,name,city,active',[args.active,hid])).rows;
      if(!rows.length) throw Object.assign(new Error('Hotel not found'),{rpc:-32602});
      result={hotel:rows[0]}; break; }
+   case 'get_packing_list': result={packing:H.packingList(args)}; break;
+   case 'get_cancellation_refund_estimate': result={refund:H.cancellationRefund(args)}; break;
+   case 'get_amenity_coverage': { const hotels=(await db.query('SELECT * FROM hotels WHERE active ORDER BY stars DESC,base_price')).rows;
+     result={coverage:H.amenityCoverage(hotels,args)}; break; }
    case 'get_loyalty': result=args.email
      ? {user:(await db.query('SELECT id,name,email,loyalty_points FROM users WHERE lower(email)=lower($1)',[args.email])).rows[0]||null}
      : {members:(await db.query('SELECT id,name,email,loyalty_points FROM users ORDER BY loyalty_points DESC LIMIT 50')).rows}; break;
