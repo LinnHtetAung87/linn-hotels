@@ -63,7 +63,21 @@
     <label><span data-i18n="city">City / hotel</span><input id="itinCity" placeholder="Yangon"></label>
     <label><span data-i18n="days">Days</span><input type="number" id="itinDays" min="1" max="7" value="2"></label>
     <button id="itinBtn" class="primary" data-i18n="planItinerary">Plan itinerary</button>
-   </div><div id="itinResult"></div></div>
+   </div><div id="itinResult"></div>
+   <h3>🛏️ <span data-i18n="roomRecommend">Room recommendation (demo)</span></h3>
+   <div class="row wrapRow">
+    <label><span data-i18n="guests">Guests</span><input type="number" id="rrGuests" min="1" max="10" value="2"></label>
+    <label><span data-i18n="maxPrice">Max price / night (GBP)</span><input type="number" id="rrMax" min="0" placeholder="150"></label>
+    <label><span data-i18n="city">City / hotel</span><input id="rrCity" placeholder="Yangon"></label>
+    <button id="rrBtn" class="primary" data-i18n="recommendRooms">Recommend rooms</button>
+   </div><div id="rrResult" class="grid"></div>
+   <h3>💷 <span data-i18n="stayBudget">Stay budget planner (demo)</span></h3>
+   <div class="row wrapRow">
+    <label><span data-i18n="totalBudget">Total budget £</span><input type="number" id="sbBudget" min="20" value="300"></label>
+    <label><span data-i18n="nights">nights</span><input type="number" id="sbNights" min="1" max="30" value="2"></label>
+    <label><span data-i18n="guests">Guests</span><input type="number" id="sbGuests" min="1" max="10" value="2"></label>
+    <button id="sbBtn" class="primary" data-i18n="planBudget">Plan budget</button>
+   </div><div id="sbResult" class="grid"></div></div>
   <div id="loyaltySection" class="card"><h2 data-i18n="loyalty">Loyalty</h2><p id="loyaltyText"></p></div>
   <div id="reviewsSection"><h2 data-i18n="guestReviews">Guest reviews</h2><div id="homeReviews" class="grid"></div></div>
  </section>
@@ -210,6 +224,12 @@
     <div id="adminArrivals"></div>
     <h3 data-i18n="navBookings">My bookings</h3>
     <p><button id="exportBookingsCsvBtn">⬇️ <span data-i18n="exportCsv">Export bookings CSV (admin, no guest details)</span></button></p>
+    <h3 data-i18n="hotelActiveAdmin">Show / hide hotel (admin)</h3>
+    <div class="row wrapRow">
+     <label><span data-i18n="hotelId">Hotel id</span><input type="number" id="haId" min="1" value="1"></label>
+     <label><input type="checkbox" id="haActive" checked> <span data-i18n="hotelVisible">Visible on customer site</span></label>
+     <button id="haBtn" class="primary" data-i18n="saveVisibility">Save visibility</button>
+    </div><p id="haResult" class="muted"></p>
     <div id="adminBookings"></div></div>
    <div id="tab-housekeeping" class="tabPane hidden">
     <div id="housekeepingSummary" class="grid"></div>

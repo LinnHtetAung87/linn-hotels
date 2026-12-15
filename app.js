@@ -41,7 +41,11 @@ en:{navHotels:'Hotels',navBookings:'My bookings',navWishlist:'Wishlist',navCompa
  arrivalsToday:'Arrivals / departures today',arrivals:'Arrivals',departures:'Departures',inHouse:'In house',
  stayCompare:'Stay quote compare (demo)',stayCompareHint:'Cheapest room per hotel for your dates, dynamic pricing incl. tax. Availability is checked when you open the hotel.',
  compareQuotes:'Compare quotes',itinerary:'Itinerary planner (demo)',days:'Days',planItinerary:'Plan itinerary',
- exportCsv:'Export bookings CSV (admin, no guest details)',noQuotes:'No quotes match — try other dates/city.',day:'Day'},
+ exportCsv:'Export bookings CSV (admin, no guest details)',noQuotes:'No quotes match — try other dates/city.',day:'Day',
+ roomRecommend:'Room recommendation (demo)',recommendRooms:'Recommend rooms',stayBudget:'Stay budget planner (demo)',
+ totalBudget:'Total budget £',planBudget:'Plan budget',leftOver:'left over',estTotal:'est. total incl. tax',
+ hotelActiveAdmin:'Show / hide hotel (admin)',hotelId:'Hotel id',hotelVisible:'Visible on customer site',
+ saveVisibility:'Save visibility'},
 my:{navHotels:'ဟိုတယ်များ',navBookings:'ကျွန်ုပ်၏ ဘွတ်ကင်များ',navWishlist:'စိတ်ကြိုက်စာရင်း',navCompare:'နှိုင်းယှဉ်',navAccount:'အကောင့်',navAdmin:'အက်ဒမင်',
  city:'မြို့ / ဟိုတယ်',checkIn:'ဝင်ရောက်ရက်',checkOut:'ထွက်ခွာရက်',guests:'ဧည့်သည်',search:'ရှာဖွေ',featured:'အထူးဟိုတယ်များ',
  filters:'စစ်ထုတ်ရန်',minStars:'အနည်းဆုံး ကြယ်',maxPrice:'အများဆုံးဈေး/ည (GBP)',sortBy:'အစီအစဉ်',clear:'ရှင်းလင်း',
@@ -81,7 +85,11 @@ my:{navHotels:'ဟိုတယ်များ',navBookings:'ကျွန်ု�
  arrivalsToday:'ဒီနေ့ ရောက်သူ / ထွက်သူ',arrivals:'ရောက်သူများ',departures:'ထွက်သူများ',inHouse:'တည်းခိုနေသူ',
  stayCompare:'တည်းခိုခ နှိုင်းယှဉ် (demo)',stayCompareHint:'သင့်ရက်များအတွက် ဟိုတယ်တစ်ခုစီ၏ အသက်သာဆုံးအခန်း၊ အခွန်အပါ dynamic ဈေး။ ရနိုင်မှုကို ဟိုတယ်ဖွင့်မှ စစ်ပါသည်။',
  compareQuotes:'ဈေးနှုန်း နှိုင်းယှဉ်',itinerary:'ခရီးစဉ် စီစဉ်မှု (demo)',days:'ရက်',planItinerary:'ခရီးစဉ် စီစဉ်',
- exportCsv:'Bookings CSV ထုတ်ရန် (admin, ဧည့်သည်အချက်အလက် မပါ)',noQuotes:'ကိုက်ညီသော ဈေးနှုန်း မရှိပါ — အခြားရက်/မြို့ စမ်းကြည့်ပါ။',day:'နေ့'}};
+ exportCsv:'Bookings CSV ထုတ်ရန် (admin, ဧည့်သည်အချက်အလက် မပါ)',noQuotes:'ကိုက်ညီသော ဈေးနှုန်း မရှိပါ — အခြားရက်/မြို့ စမ်းကြည့်ပါ။',day:'နေ့',
+ roomRecommend:'အခန်း အကြံပြုချက် (demo)',recommendRooms:'အခန်း အကြံပြုရန်',stayBudget:'တည်းခိုခ ဘတ်ဂျက် စီစဉ်မှု (demo)',
+ totalBudget:'စုစုပေါင်း ဘတ်ဂျက် £',planBudget:'ဘတ်ဂျက် စီစဉ်ရန်',leftOver:'ကျန်ငွေ',estTotal:'အခွန်အပါ ခန့်မှန်း စုစုပေါင်း',
+ hotelActiveAdmin:'ဟိုတယ် ပြ / ဖျောက် (admin)',hotelId:'ဟိုတယ် id',hotelVisible:'ဝယ်သူ site တွင် မြင်ရသည်',
+ saveVisibility:'မြင်ရမှု သိမ်းရန်'}};
 let lang=localStorage.getItem('lh_lang')||'en';
 const t=k=>(I18N[lang]&&I18N[lang][k])||I18N.en[k]||k;
 const AMENITIES=['pool','spa','wifi','gym','restaurant','bar','parking','beach'];
@@ -772,6 +780,30 @@ async function handlePaymentReturn(){ const params=new URLSearchParams(location.
    a.download=d.filename||'linn-hotels-bookings.csv'; a.click();
    URL.revokeObjectURL(a.href); toast('⬇️ CSV '+(d.rows||0));
   }catch(err){ toast('❌ '+err.message); } };
+ // Round-3: room recommendation + stay budget + admin show/hide hotel (demo/free)
+ if($('rrBtn')) $('rrBtn').onclick=async()=>{
+  try{ const d=await api('roomRecommend',{guests:Number($('rrGuests').value)||2,
+    maxNightlyGBP:Number($('rrMax').value)||0,city:$('rrCity').value.trim()});
+   const rows=(d.recommendation&&d.recommendation.recommendations)||[];
+   $('rrResult').innerHTML=rows.length?rows.map(r=>
+    `<div class="card"><h3>${esc(r.hotel)}</h3><p class="muted">📍 ${esc(r.city)} · ${'★'.repeat(r.stars)} · ${esc(r.room)} · ${t('capacity')} ${r.capacity}</p>
+     <p class="price">${money(r.nightlyGBP)} <small>${t('perNight')} · demo</small></p></div>`).join('')
+    :`<p class="muted">${t('noQuotes')}</p>`;
+  }catch(err){ toast(err.message); } };
+ if($('sbBtn')) $('sbBtn').onclick=async()=>{
+  try{ const d=await api('stayBudget',{totalBudgetGBP:Number($('sbBudget').value)||300,
+    nights:Number($('sbNights').value)||2,guests:Number($('sbGuests').value)||2});
+   const rows=(d.plan&&d.plan.options)||[];
+   $('sbResult').innerHTML=rows.length?rows.map(o=>
+    `<div class="card"><h3>${esc(o.hotel)}</h3><p class="muted">📍 ${esc(o.city)} · ${esc(o.room)}</p>
+     <p class="price">${money(o.estimatedTotalGBP)} <small>${t('estTotal')} · ${money(o.leftGBP)} ${t('leftOver')} · demo</small></p></div>`).join('')
+    :`<p class="muted">${t('noQuotes')}</p>`;
+  }catch(err){ toast(err.message); } };
+ if($('haBtn')) $('haBtn').onclick=async()=>{
+  try{ const d=await api('setHotelActive',{id:Number($('haId').value)||0,active:$('haActive').checked});
+   $('haResult').textContent='✅ '+d.hotel.name+' · '+(d.hotel.active?'visible':'hidden');
+   await loadHotels();
+  }catch(err){ $('haResult').textContent='⛔ '+err.message; } };
  // boot: site content first (live admin control), then hotels
  try{ const d=await api('site'); state.site=mergeSite(d.site); state.demo=!!d.demo;
   if(d.integrations) state.integrations=d.integrations; }

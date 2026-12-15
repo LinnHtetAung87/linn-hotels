@@ -18,7 +18,10 @@ const TOOLS=[
  {name:'get_stay_quote_compare',description:'DEMO cheapest-room quote per hotel for checkIn/checkOut/guests (optional city, maxTotalGBP), dynamic pricing incl. tax; availability not checked',inputSchema:{type:'object',properties:{checkIn:{type:'string'},checkOut:{type:'string'},guests:{type:'number'},city:{type:'string'},maxTotalGBP:{type:'number'}}}},
  {name:'get_itinerary',description:'DEMO day-by-day itinerary (1-7 days) for a city or hotelId from bundled attractions; no provider call',inputSchema:{type:'object',properties:{city:{type:'string'},hotelId:{type:'number'},days:{type:'number'}}}},
  {name:'export_bookings_csv',description:'(admin) Export recent bookings as CSV; guest name/email excluded',inputSchema:{type:'object',properties:{}}},
- {name:'online_checkin',description:'(admin) Online check-in a confirmed booking by code (opens day before check-in)',inputSchema:{type:'object',properties:{code:{type:'string'}},required:['code']}}];
+ {name:'online_checkin',description:'(admin) Online check-in a confirmed booking by code (opens day before check-in)',inputSchema:{type:'object',properties:{code:{type:'string'}},required:['code']}},
+ {name:'get_room_recommendation',description:'DEMO room recommendation by guests, optional city, maxNightlyGBP and amenities (comma list); availability not checked',inputSchema:{type:'object',properties:{guests:{type:'number'},city:{type:'string'},maxNightlyGBP:{type:'number'},amenities:{type:'string'}}}},
+ {name:'get_stay_budget_plan',description:'DEMO stay budget plan: hotels whose cheapest fitting room x nights + 10% tax fits totalBudgetGBP (guests, optional city); availability not checked',inputSchema:{type:'object',properties:{totalBudgetGBP:{type:'number'},nights:{type:'number'},guests:{type:'number'},city:{type:'string'}}}},
+ {name:'set_hotel_active',description:'(admin) Show/hide a hotel on the customer site by id + active boolean',inputSchema:{type:'object',properties:{id:{type:'number'},active:{type:'boolean'}},required:['id','active']}}];
 function send(res,obj){ res.statusCode=200; res.setHeader('Content-Type','application/json'); res.end(JSON.stringify(obj)); }
 function rpcError(id,code,message){ return {jsonrpc:'2.0',id:id??null,error:{code,message}}; }
 module.exports=async(req,res)=>{
@@ -32,13 +35,15 @@ module.exports=async(req,res)=>{
   if(method!=='tools/call') return send(res,rpcError(id,-32601,'Method not found: '+method));
   const name=params.name, args=params.arguments||{};
   if(!TOOLS.some(t=>t.name===name)) return send(res,rpcError(id,-32601,'Unknown tool: '+name));
-  const adminTools=['list_bookings','get_analytics','update_site_content','cancel_booking','get_loyalty','get_arrivals','online_checkin','export_bookings_csv'];
+  const adminTools=['list_bookings','get_analytics','update_site_content','cancel_booking','get_loyalty','get_arrivals','online_checkin','export_bookings_csv','set_hotel_active'];
   if(adminTools.includes(name)&&!H.isAdmin(req,args)) return send(res,rpcError(id,-32001,'Admin password required (x-admin-password header)'));
   const db=H.getPool();
   if(!db){ if(name==='get_stay_quote_compare') return ok(res,id,{demo:true,compare:H.stayQuoteCompare(H.seedHotelsWithRooms(),{...args,site:H.mergeSite(null)})});
     if(name==='get_itinerary'){ const h=seedHotel(args);
       return ok(res,id,{demo:true,itinerary:H.itineraryFor(args.city||h.city,args.days)}); }
     if(name==='get_site_content') return ok(res,id,{demo:true,site:H.mergeSite(null)});
+    if(name==='get_room_recommendation') return ok(res,id,{demo:true,recommendation:H.roomRecommendation(H.seedHotelsWithRooms(),args)});
+    if(name==='get_stay_budget_plan') return ok(res,id,{demo:true,plan:H.stayBudgetPlan(H.seedHotelsWithRooms(),args)});
     if(name==='get_weather'||name==='get_attractions'){ const h=seedHotel(args);
       return ok(res,id,name==='get_attractions'?{demo:true,city:h.city,attractions:H.attractionsFor(h.city)}
         :{demo:true,hotel:h.name,city:h.city,weather:await H.fetchWeather(h.lat,h.lng)}); }
@@ -105,6 +110,19 @@ module.exports=async(req,res)=>{
       ORDER BY b.created_at DESC LIMIT 500`)).rows;
      result={filename:'linn-hotels-bookings.csv',rows:rows.length,csv:H.bookingsCsv(rows),
       note:'Guest name/email excluded.'}; break; }
+   case 'get_room_recommendation': { const hotels=(await db.query('SELECT * FROM hotels WHERE active ORDER BY stars DESC,base_price')).rows;
+     const rooms=(await db.query('SELECT * FROM rooms WHERE active ORDER BY price')).rows;
+     hotels.forEach(h=>{h.rooms=rooms.filter(r=>r.hotel_id===h.id);});
+     result={recommendation:H.roomRecommendation(hotels,args)}; break; }
+   case 'get_stay_budget_plan': { const hotels=(await db.query('SELECT * FROM hotels WHERE active ORDER BY stars DESC,base_price')).rows;
+     const rooms=(await db.query('SELECT * FROM rooms WHERE active ORDER BY price')).rows;
+     hotels.forEach(h=>{h.rooms=rooms.filter(r=>r.hotel_id===h.id);});
+     result={plan:H.stayBudgetPlan(hotels,args)}; break; }
+   case 'set_hotel_active': { const hid=parseInt(reqArg('id'),10);
+     if(!hid||typeof args.active!=='boolean') throw Object.assign(new Error('id and active (boolean) required'),{rpc:-32602});
+     const rows=(await db.query('UPDATE hotels SET active=$1 WHERE id=$2 RETURNING id,name,city,active',[args.active,hid])).rows;
+     if(!rows.length) throw Object.assign(new Error('Hotel not found'),{rpc:-32602});
+     result={hotel:rows[0]}; break; }
    case 'get_loyalty': result=args.email
      ? {user:(await db.query('SELECT id,name,email,loyalty_points FROM users WHERE lower(email)=lower($1)',[args.email])).rows[0]||null}
      : {members:(await db.query('SELECT id,name,email,loyalty_points FROM users ORDER BY loyalty_points DESC LIMIT 50')).rows}; break;

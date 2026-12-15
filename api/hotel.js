@@ -21,6 +21,10 @@ module.exports=async(req,res)=>{
       compare:H.stayQuoteCompare(H.seedHotelsWithRooms(),{...Object.fromEntries(url.searchParams),...body,site:H.mergeSite(null)})});
     if(act==='itinerary'){ const seed=seedHotel(url,body);
       return send(res,200,{ok:true,demo:true,itinerary:H.itineraryFor(body.city||url.searchParams.get('city')||seed.city,body.days||url.searchParams.get('days'))}); }
+    if(act==='roomRecommend') return send(res,200,{ok:true,demo:true,
+      recommendation:H.roomRecommendation(H.seedHotelsWithRooms(),{...Object.fromEntries(url.searchParams),...body})});
+    if(act==='stayBudget') return send(res,200,{ok:true,demo:true,
+      plan:H.stayBudgetPlan(H.seedHotelsWithRooms(),{...Object.fromEntries(url.searchParams),...body})});
     if(act==='site'||act==='status') return send(res,200,{ok:true,demo:true,site:H.mergeSite(null),integrations:H.integrationsStatus(),message:'DATABASE_URL not set — demo mode'});
     return send(res,503,{ok:false,demo:true,error:'Database not configured (demo mode)'}); }
   await H.ensureDb(db); const site=await H.getSite(db);
@@ -268,6 +272,22 @@ module.exports=async(req,res)=>{
       ORDER BY b.created_at DESC LIMIT 500`)).rows;
      out={ok:true,demo:true,filename:'linn-hotels-bookings.csv',rows:rows.length,csv:H.bookingsCsv(rows),
       note:'Admin export. Guest name/email are excluded.'}; } break;
+   case 'roomRecommend': { const hotels=(await q('SELECT * FROM hotels WHERE active ORDER BY stars DESC,base_price')).rows;
+     const rooms=(await q('SELECT * FROM rooms WHERE active ORDER BY price')).rows;
+     hotels.forEach(h=>{h.rooms=rooms.filter(r=>r.hotel_id===h.id);});
+     out={ok:true,recommendation:H.roomRecommendation(hotels,{...Object.fromEntries(url.searchParams),...body})}; } break;
+   case 'stayBudget': { const hotels=(await q('SELECT * FROM hotels WHERE active ORDER BY stars DESC,base_price')).rows;
+     const rooms=(await q('SELECT * FROM rooms WHERE active ORDER BY price')).rows;
+     hotels.forEach(h=>{h.rooms=rooms.filter(r=>r.hotel_id===h.id);});
+     out={ok:true,plan:H.stayBudgetPlan(hotels,{...Object.fromEntries(url.searchParams),...body})}; } break;
+   case 'setHotelActive': needAdmin(); {
+     const hid=parseInt(body.id,10);
+     if(!hid||typeof body.active!=='boolean')
+       throw Object.assign(new Error('id and active (boolean) required'),{status:400});
+     const rows=(await q('UPDATE hotels SET active=$1 WHERE id=$2 RETURNING id,name,city,active',
+       [body.active,hid])).rows;
+     if(!rows.length) throw Object.assign(new Error('Hotel not found'),{status:404});
+     out={ok:true,hotel:rows[0]}; } break;
    case 'arrivals': needAdmin();
      out={ok:true,...await H.arrivalsBoard(db,body.date||url.searchParams.get('date'))}; break;
    default: throw Object.assign(new Error('Unknown action: '+act),{status:400});

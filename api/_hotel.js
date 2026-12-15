@@ -524,10 +524,57 @@ function bookingsCsv(bookings){
   b.created_at?new Date(b.created_at).toISOString():''].map(csvCell).join(','));
  return lines.join('\n')+'\n';}
 
+/* Round-3 free features: room recommendation + stay budget plan (demo, pure;
+   availability is NOT checked — opening the hotel checks real availability). */
+function roomRecommendation(hotels,opts){
+ opts=opts||{};
+ const guests=Math.max(1,Math.min(10,parseInt(opts.guests,10)||2));
+ const city=String(opts.city||'').trim().toLowerCase();
+ const maxNightly=Number(opts.maxNightlyGBP)||0;
+ const want=String(opts.amenities||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+ const rows=[];
+ for(const h of (hotels||[])){
+  if(city&&!(h.city+' '+h.country+' '+h.name).toLowerCase().includes(city))continue;
+  const amen=String(h.amenities||'').toLowerCase().split(',');
+  if(!want.every(a=>amen.includes(a)))continue;
+  for(const r of (h.rooms||[])){
+   if(Number(r.capacity)<guests)continue;
+   if(maxNightly&&Number(r.price)>maxNightly)continue;
+   rows.push({hotelId:h.id,hotel:h.name,city:h.city,country:h.country,stars:h.stars,
+     roomId:r.id,room:r.name,capacity:Number(r.capacity),
+     nightlyGBP:Math.round(Number(r.price)*100)/100,amenities:h.amenities});}}
+ rows.sort((a,b)=>a.nightlyGBP-b.nightlyGBP||b.stars-a.stars);
+ return {guests,city:opts.city||null,maxNightlyGBP:maxNightly||null,
+   recommendations:rows.slice(0,10),demo:true,
+   note:'DEMO recommendation from listed room prices; availability for your dates is checked when you open the hotel.'};
+}
+function stayBudgetPlan(hotels,opts){
+ opts=opts||{};
+ const budget=Math.max(20,Math.min(20000,Number(opts.totalBudgetGBP)||300));
+ const nights=Math.max(1,Math.min(30,parseInt(opts.nights,10)||2));
+ const guests=Math.max(1,Math.min(10,parseInt(opts.guests,10)||2));
+ const city=String(opts.city||'').trim().toLowerCase();
+ const taxRate=0.10, options=[];
+ for(const h of (hotels||[])){
+  if(city&&!(h.city+' '+h.country+' '+h.name).toLowerCase().includes(city))continue;
+  const fitting=(h.rooms||[]).filter(r=>Number(r.capacity)>=guests)
+    .sort((a,b)=>Number(a.price)-Number(b.price))[0];
+  if(!fitting)continue;
+  const est=Math.round(Number(fitting.price)*nights*(1+taxRate)*100)/100;
+  if(est<=budget)options.push({hotelId:h.id,hotel:h.name,city:h.city,country:h.country,
+    stars:h.stars,room:fitting.name,nightlyGBP:Number(fitting.price),
+    estimatedTotalGBP:est,leftGBP:Math.round((budget-est)*100)/100});}
+ options.sort((a,b)=>b.leftGBP-a.leftGBP);
+ return {totalBudgetGBP:budget,nights,guests,
+   maxNightlyBeforeTaxGBP:Math.round(budget/nights/(1+taxRate)*100)/100,
+   options:options.slice(0,10),demo:true,
+   note:'DEMO budget plan: cheapest fitting room x nights + 10% tax, before dynamic pricing/add-ons. Availability not checked.'};
+}
+
 module.exports={getPool,ensureDb,getSite,mergeSite,DEFAULT_SITE,HOTELS,ROOM_TYPES,IMG,ADDONS,priceBooking,nightsBetween,
  hashPassword,verifyPassword,sha256,isAdmin,timingSafeEq,logApi,redact,
  ATTRACTIONS,attractionsFor,fetchWeather,dynamicFactor,nightlyPrices,GROUP_MIN_ROOMS,GROUP_DISCOUNT_PERCENT,
  integrationsStatus,createStripeCheckout,verifyStripeSession,verifyStripeWebhook,readRawBody,
  sendEmail,sendBookingEmail,bookingEmailContent,retryEmailQueue,emailRetryLimit,safeOrigin,stripSecrets,
  LOYALTY_REDEEM,cleanArrivalTime,onlineCheckin,redeemLoyalty,cheapestDates,arrivalsBoard,
- seedHotelsWithRooms,stayQuoteCompare,itineraryFor,bookingsCsv};
+ seedHotelsWithRooms,stayQuoteCompare,itineraryFor,bookingsCsv,roomRecommendation,stayBudgetPlan};
