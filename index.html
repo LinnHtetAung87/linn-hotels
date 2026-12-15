@@ -49,6 +49,21 @@
    <div id="hotelsSection"><h2><span data-i18n="hotels">Hotels</span> <span id="hotelCount" class="muted"></span></h2>
     <div id="hotelGrid" class="grid"></div><p id="noHotels" class="muted hidden" data-i18n="noHotels">No hotels match.</p></div>
   </div>
+  <div class="card"><h2>🧮 <span data-i18n="stayCompare">Stay quote compare (demo)</span></h2>
+   <p class="muted" data-i18n="stayCompareHint">Cheapest room per hotel for your dates, dynamic pricing incl. tax. Availability is checked when you open the hotel.</p>
+   <div class="row wrapRow">
+    <label><span data-i18n="checkIn">Check-in</span><input type="date" id="cmpIn"></label>
+    <label><span data-i18n="checkOut">Check-out</span><input type="date" id="cmpOut"></label>
+    <label><span data-i18n="guests">Guests</span><input type="number" id="cmpGuests" min="1" max="10" value="2"></label>
+    <label><span data-i18n="city">City / hotel</span><input id="cmpCity" placeholder="Yangon, London…"></label>
+    <button id="cmpBtn" class="primary" data-i18n="compareQuotes">Compare quotes</button>
+   </div><div id="cmpResult" class="grid"></div>
+   <h3>🗓️ <span data-i18n="itinerary">Itinerary planner (demo)</span></h3>
+   <div class="row wrapRow">
+    <label><span data-i18n="city">City / hotel</span><input id="itinCity" placeholder="Yangon"></label>
+    <label><span data-i18n="days">Days</span><input type="number" id="itinDays" min="1" max="7" value="2"></label>
+    <button id="itinBtn" class="primary" data-i18n="planItinerary">Plan itinerary</button>
+   </div><div id="itinResult"></div></div>
   <div id="loyaltySection" class="card"><h2 data-i18n="loyalty">Loyalty</h2><p id="loyaltyText"></p></div>
   <div id="reviewsSection"><h2 data-i18n="guestReviews">Guest reviews</h2><div id="homeReviews" class="grid"></div></div>
  </section>
@@ -194,6 +209,7 @@
     <h3 data-i18n="arrivalsToday">Arrivals / departures today</h3>
     <div id="adminArrivals"></div>
     <h3 data-i18n="navBookings">My bookings</h3>
+    <p><button id="exportBookingsCsvBtn">⬇️ <span data-i18n="exportCsv">Export bookings CSV (admin, no guest details)</span></button></p>
     <div id="adminBookings"></div></div>
    <div id="tab-housekeeping" class="tabPane hidden">
     <div id="housekeepingSummary" class="grid"></div>

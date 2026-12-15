@@ -15,6 +15,9 @@ const TOOLS=[
  {name:'get_attractions',description:'Nearby attractions for a hotel city by hotelId or city',inputSchema:{type:'object',properties:{hotelId:{type:'number'},city:{type:'string'}}}},
  {name:'find_cheapest_dates',description:'Cheapest start dates for an N-night stay in the next 60 days (demo dynamic pricing incl. tax) by roomId or hotelId',inputSchema:{type:'object',properties:{roomId:{type:'number'},hotelId:{type:'number'},nights:{type:'number'},from:{type:'string'}}}},
  {name:'get_arrivals',description:'(admin) Arrivals/departures board for a date (default today) plus in-house count',inputSchema:{type:'object',properties:{date:{type:'string'}}}},
+ {name:'get_stay_quote_compare',description:'DEMO cheapest-room quote per hotel for checkIn/checkOut/guests (optional city, maxTotalGBP), dynamic pricing incl. tax; availability not checked',inputSchema:{type:'object',properties:{checkIn:{type:'string'},checkOut:{type:'string'},guests:{type:'number'},city:{type:'string'},maxTotalGBP:{type:'number'}}}},
+ {name:'get_itinerary',description:'DEMO day-by-day itinerary (1-7 days) for a city or hotelId from bundled attractions; no provider call',inputSchema:{type:'object',properties:{city:{type:'string'},hotelId:{type:'number'},days:{type:'number'}}}},
+ {name:'export_bookings_csv',description:'(admin) Export recent bookings as CSV; guest name/email excluded',inputSchema:{type:'object',properties:{}}},
  {name:'online_checkin',description:'(admin) Online check-in a confirmed booking by code (opens day before check-in)',inputSchema:{type:'object',properties:{code:{type:'string'}},required:['code']}}];
 function send(res,obj){ res.statusCode=200; res.setHeader('Content-Type','application/json'); res.end(JSON.stringify(obj)); }
 function rpcError(id,code,message){ return {jsonrpc:'2.0',id:id??null,error:{code,message}}; }
@@ -29,10 +32,13 @@ module.exports=async(req,res)=>{
   if(method!=='tools/call') return send(res,rpcError(id,-32601,'Method not found: '+method));
   const name=params.name, args=params.arguments||{};
   if(!TOOLS.some(t=>t.name===name)) return send(res,rpcError(id,-32601,'Unknown tool: '+name));
-  const adminTools=['list_bookings','get_analytics','update_site_content','cancel_booking','get_loyalty','get_arrivals','online_checkin'];
+  const adminTools=['list_bookings','get_analytics','update_site_content','cancel_booking','get_loyalty','get_arrivals','online_checkin','export_bookings_csv'];
   if(adminTools.includes(name)&&!H.isAdmin(req,args)) return send(res,rpcError(id,-32001,'Admin password required (x-admin-password header)'));
   const db=H.getPool();
-  if(!db){ if(name==='get_site_content') return ok(res,id,{demo:true,site:H.mergeSite(null)});
+  if(!db){ if(name==='get_stay_quote_compare') return ok(res,id,{demo:true,compare:H.stayQuoteCompare(H.seedHotelsWithRooms(),{...args,site:H.mergeSite(null)})});
+    if(name==='get_itinerary'){ const h=seedHotel(args);
+      return ok(res,id,{demo:true,itinerary:H.itineraryFor(args.city||h.city,args.days)}); }
+    if(name==='get_site_content') return ok(res,id,{demo:true,site:H.mergeSite(null)});
     if(name==='get_weather'||name==='get_attractions'){ const h=seedHotel(args);
       return ok(res,id,name==='get_attractions'?{demo:true,city:h.city,attractions:H.attractionsFor(h.city)}
         :{demo:true,hotel:h.name,city:h.city,weather:await H.fetchWeather(h.lat,h.lng)}); }
@@ -87,6 +93,18 @@ module.exports=async(req,res)=>{
    case 'get_arrivals': result=await H.arrivalsBoard(db,args.date); break;
    case 'online_checkin': { const r=await H.onlineCheckin(db,{code:reqArg('code'),admin:true});
      result={booking:r.booking,alreadyCheckedIn:r.alreadyCheckedIn}; break; }
+   case 'get_stay_quote_compare': { const hotels=(await db.query('SELECT * FROM hotels WHERE active ORDER BY stars DESC,base_price')).rows;
+     const rooms=(await db.query('SELECT * FROM rooms WHERE active ORDER BY price')).rows;
+     hotels.forEach(h=>{h.rooms=rooms.filter(r=>r.hotel_id===h.id);});
+     result={compare:H.stayQuoteCompare(hotels,{...args,site})}; break; }
+   case 'get_itinerary': { const h=args.city?null:await hotelFor(db,args);
+     result={itinerary:H.itineraryFor(args.city||h.city,args.days)}; break; }
+   case 'export_bookings_csv': { const rows=(await db.query(
+     `SELECT b.*,h.name AS hotel_name,h.city,r.name AS room_name FROM bookings b
+      JOIN hotels h ON h.id=b.hotel_id JOIN rooms r ON r.id=b.room_id
+      ORDER BY b.created_at DESC LIMIT 500`)).rows;
+     result={filename:'linn-hotels-bookings.csv',rows:rows.length,csv:H.bookingsCsv(rows),
+      note:'Guest name/email excluded.'}; break; }
    case 'get_loyalty': result=args.email
      ? {user:(await db.query('SELECT id,name,email,loyalty_points FROM users WHERE lower(email)=lower($1)',[args.email])).rows[0]||null}
      : {members:(await db.query('SELECT id,name,email,loyalty_points FROM users ORDER BY loyalty_points DESC LIMIT 50')).rows}; break;

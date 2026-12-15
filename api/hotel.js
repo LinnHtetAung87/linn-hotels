@@ -17,6 +17,10 @@ module.exports=async(req,res)=>{
     if(act==='weather'||act==='attractions'){ const seed=seedHotel(url,body);
       if(act==='attractions') return send(res,200,{ok:true,demo:true,city:seed.city,attractions:H.attractionsFor(seed.city)});
       return send(res,200,{ok:true,demo:true,hotel:seed.name,city:seed.city,weather:await H.fetchWeather(seed.lat,seed.lng)}); }
+    if(act==='stayCompare') return send(res,200,{ok:true,demo:true,
+      compare:H.stayQuoteCompare(H.seedHotelsWithRooms(),{...Object.fromEntries(url.searchParams),...body,site:H.mergeSite(null)})});
+    if(act==='itinerary'){ const seed=seedHotel(url,body);
+      return send(res,200,{ok:true,demo:true,itinerary:H.itineraryFor(body.city||url.searchParams.get('city')||seed.city,body.days||url.searchParams.get('days'))}); }
     if(act==='site'||act==='status') return send(res,200,{ok:true,demo:true,site:H.mergeSite(null),integrations:H.integrationsStatus(),message:'DATABASE_URL not set — demo mode'});
     return send(res,503,{ok:false,demo:true,error:'Database not configured (demo mode)'}); }
   await H.ensureDb(db); const site=await H.getSite(db);
@@ -251,6 +255,19 @@ module.exports=async(req,res)=>{
        dates:H.cheapestDates({roomPrice:Number(room.price),nights,from,site,occupancyByDate,
          windowDays:body.windowDays,limit:body.limit}),
        note:'Demo dynamic prices incl. tax, 1 room, no add-ons/promo.'}; } break;
+   case 'stayCompare': { const hotels=(await q('SELECT * FROM hotels WHERE active ORDER BY stars DESC,base_price')).rows;
+     const rooms=(await q('SELECT * FROM rooms WHERE active ORDER BY price')).rows;
+     hotels.forEach(h=>{h.rooms=rooms.filter(r=>r.hotel_id===h.id);});
+     out={ok:true,compare:H.stayQuoteCompare(hotels,{...Object.fromEntries(url.searchParams),...body,site})}; } break;
+   case 'itinerary': { const h=await hotelFor(db,url,body).catch(()=>null);
+     const city=body.city||url.searchParams.get('city')||(h&&h.city)||'London';
+     out={ok:true,itinerary:H.itineraryFor(city,body.days||url.searchParams.get('days'))}; } break;
+   case 'exportBookingsCsv': needAdmin(); { const rows=(await q(
+     `SELECT b.*,h.name AS hotel_name,h.city,r.name AS room_name FROM bookings b
+      JOIN hotels h ON h.id=b.hotel_id JOIN rooms r ON r.id=b.room_id
+      ORDER BY b.created_at DESC LIMIT 500`)).rows;
+     out={ok:true,demo:true,filename:'linn-hotels-bookings.csv',rows:rows.length,csv:H.bookingsCsv(rows),
+      note:'Admin export. Guest name/email are excluded.'}; } break;
    case 'arrivals': needAdmin();
      out={ok:true,...await H.arrivalsBoard(db,body.date||url.searchParams.get('date'))}; break;
    default: throw Object.assign(new Error('Unknown action: '+act),{status:400});

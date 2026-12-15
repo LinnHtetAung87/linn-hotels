@@ -464,9 +464,70 @@ async function arrivalsBoard(db,date){
    WHERE status='checked_in' AND check_in<=$1 AND check_out>$1`,[day])).rows[0];
  return {date:day,arrivals,departures,inHouse}; }
 
+/* ===== Round-2 free features: stay-quote compare, itinerary, CSV export =====
+   Seed/dynamic-pricing logic only — no external/paid API calls. */
+function seedHotelsWithRooms(){
+ return HOTELS.map((h,i)=>({id:i+1,name:h[0],city:h[1],country:h[2],stars:h[3],
+  base_price:h[6],amenities:h[7],
+  rooms:ROOM_TYPES.map((r,j)=>({id:(i+1)*10+j+1,name:r[0],price:Math.round(h[6]*r[1]),capacity:r[2]}))}));}
+/* Cheapest room per hotel for the dates, total incl. tax (dynamic pricing,
+   occupancy unknown = 0 unless caller supplies it per room). */
+function stayQuoteCompare(hotels,opts){
+ opts=opts||{};
+ const checkIn=/^\d{4}-\d{2}-\d{2}$/.test(opts.checkIn||'')?opts.checkIn:new Date().toISOString().slice(0,10);
+ let checkOut=/^\d{4}-\d{2}-\d{2}$/.test(opts.checkOut||'')?opts.checkOut:'';
+ if(!checkOut||nightsBetween(checkIn,checkOut)<1)
+  checkOut=new Date(Date.parse(checkIn+'T12:00:00Z')+2*864e5).toISOString().slice(0,10);
+ const guests=Math.max(1,Math.min(10,parseInt(opts.guests,10)||2));
+ const city=String(opts.city||'').trim().toLowerCase();
+ const maxTotal=Number(opts.maxTotalGBP)||0;
+ const site=opts.site||mergeSite(null);
+ const quotes=[];
+ for(const h of (hotels||[])){
+  if(city&&!(h.city+' '+h.country+' '+h.name).toLowerCase().includes(city))continue;
+  const rooms=(h.rooms||[]).filter(r=>!r.capacity||r.capacity>=guests)
+   .sort((a,b)=>Number(a.price)-Number(b.price));
+  if(!rooms.length)continue;
+  const room=rooms[0];
+  const price=priceBooking({roomPrice:Number(room.price),checkIn,checkOut,rooms:1,site});
+  if(maxTotal&&price.total>maxTotal)continue;
+  quotes.push({hotelId:h.id,hotel:h.name,city:h.city,country:h.country,stars:h.stars,
+   roomId:room.id,room:room.name,capacity:room.capacity||null,
+   nights:price.nights,totalGBP:price.total,perNightGBP:+(price.total/price.nights).toFixed(2),
+   taxGBP:price.tax,avgMultiplier:price.dynamic.avgMultiplier,pointsEarned:price.points});
+ }
+ quotes.sort((a,b)=>a.totalGBP-b.totalGBP);
+ return {checkIn,checkOut,guests,city:city||null,quotes:quotes.slice(0,12),demo:true,
+  note:'DEMO stay quotes with dynamic pricing incl. 10% tax. Availability is not checked here — open the hotel to book.'};}
+/* Day-by-day plan from the bundled attraction list (no weather/provider call). */
+function itineraryFor(city,days){
+ const list=attractionsFor(city);
+ const n=Math.max(1,Math.min(7,parseInt(days,10)||2));
+ const slots=['Morning','Afternoon','Evening'];
+ const plan=[];
+ for(let d=0;d<n;d++){
+  const items=list.length?slots.map((slot,i)=>{
+    const a=list[(d*slots.length+i)%list.length];
+    return {slot,name:a.name,type:a.type,distance:a.distance,rating:a.rating};})
+   :[{slot:'Morning',name:'Explore '+city,type:'Free time',distance:'—',rating:null}];
+  plan.push({day:d+1,items});}
+ return {city,days:n,plan,demo:true,
+  note:'DEMO itinerary from the bundled attraction list — check opening hours/tickets on official sources.'};}
+function csvCell(v){const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
+/* Admin CSV of bookings WITHOUT guest name/email. */
+function bookingsCsv(bookings){
+ const head=['id','code','hotel','city','room','check_in','check_out','guests','rooms','status','payment_status','total_gbp','points_earned','created_at'];
+ const lines=[head.join(',')];
+ for(const b of (bookings||[]))lines.push([b.id,b.code||'',b.hotel_name||'',b.city||'',b.room_name||'',
+  String(b.check_in||'').slice(0,10),String(b.check_out||'').slice(0,10),b.guests||'',b.rooms_count||'',
+  b.status||'',b.payment_status||'',Number(b.total)||0,b.points_earned||0,
+  b.created_at?new Date(b.created_at).toISOString():''].map(csvCell).join(','));
+ return lines.join('\n')+'\n';}
+
 module.exports={getPool,ensureDb,getSite,mergeSite,DEFAULT_SITE,HOTELS,ROOM_TYPES,IMG,ADDONS,priceBooking,nightsBetween,
  hashPassword,verifyPassword,sha256,isAdmin,timingSafeEq,logApi,redact,
  ATTRACTIONS,attractionsFor,fetchWeather,dynamicFactor,nightlyPrices,GROUP_MIN_ROOMS,GROUP_DISCOUNT_PERCENT,
  integrationsStatus,createStripeCheckout,verifyStripeSession,verifyStripeWebhook,readRawBody,
  sendEmail,sendBookingEmail,bookingEmailContent,retryEmailQueue,emailRetryLimit,safeOrigin,stripSecrets,
- LOYALTY_REDEEM,cleanArrivalTime,onlineCheckin,redeemLoyalty,cheapestDates,arrivalsBoard};
+ LOYALTY_REDEEM,cleanArrivalTime,onlineCheckin,redeemLoyalty,cheapestDates,arrivalsBoard,
+ seedHotelsWithRooms,stayQuoteCompare,itineraryFor,bookingsCsv};
