@@ -286,16 +286,20 @@ function verifyStripeWebhook(rawBody,signatureHeader,opts){ opts=opts||{}; const
  return {configured:true,ok:true,event}; }
 async function readRawBody(req,limit){ limit=limit||1024*1024;
  const tooLarge=()=>Object.assign(new Error('Body too large'),{status:413});
+ /* Stream first: accessing req.body triggers Vercel's JSON parser and
+    destroys the exact signed bytes. */
+ if(req&&typeof req.on==='function'&&typeof req[Symbol.asyncIterator]==='function'&&req.readable!==false){
+  const chunks=[];let total=0;
+  for await(const chunk of req){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(String(chunk));
+   total+=b.length;if(total>limit)throw tooLarge();chunks.push(b);}
+  if(total>0)return Buffer.concat(chunks);}
  if(Buffer.isBuffer(req.body)){ if(req.body.length>limit) throw tooLarge(); return req.body; }
  if(typeof req.body==='string'){ const b=Buffer.from(req.body,'utf8'); if(b.length>limit) throw tooLarge(); return b; }
  if(req.body&&typeof req.body==='object'&&Object.keys(req.body).length)
   throw Object.assign(new Error('Raw body unavailable (body already parsed) — cannot verify webhook signature'),{status:400});
  if(!req||typeof req[Symbol.asyncIterator]!=='function')
   throw Object.assign(new Error('Raw body unavailable — cannot verify webhook signature'),{status:400});
- const chunks=[]; let total=0;
- for await(const chunk of req){ const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(String(chunk));
-  total+=b.length; if(total>limit) throw tooLarge(); chunks.push(b); }
- return Buffer.concat(chunks); }
+ return Buffer.alloc(0); }
 async function sendEmail(opts){ opts=opts||{}; const env=opts.env||process.env;
  const key=String(env.RESEND_API_KEY||'').trim(); const from=String(env.EMAIL_FROM||'').trim();
  if(!key||!from) return {configured:false,queued:true,sent:false,
