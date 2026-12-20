@@ -39,7 +39,7 @@ module.exports=async(req,res)=>{
   const q=(s,p)=>db.query(s,p);
   let out;
   switch(act){
-   case 'status': out={ok:true,demo:false,site,integrations:H.integrationsStatus()}; break;
+   case 'status': out={ok:true,demo:true,demoPayment:true,databaseLive:true,demoNote:'Demo reservation software — demo/Stripe-test payment only, no real payment is taken.',site,integrations:H.integrationsStatus()}; break;
    case 'site': out={ok:true,site,integrations:H.integrationsStatus()}; break;
    case 'updateSite': needAdmin(); { const merged=H.mergeSite(body.site||{});
      await q('INSERT INTO site_content(id,content,updated_at) VALUES(1,$1,now()) ON CONFLICT(id) DO UPDATE SET content=$1,updated_at=now()',[JSON.stringify(merged)]);
